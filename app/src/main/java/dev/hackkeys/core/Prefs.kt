@@ -126,7 +126,27 @@ class Prefs(ctx: Context) {
         get() = p.getString("voice_lang", "tr-TR") ?: "tr-TR"
         set(v) = edit { putString("voice_lang", v) }
 
+    /**
+     * Light/dark mode for the setup app only: "auto" follows the keyboard theme,
+     * "light"/"dark" pin it. The keyboard keeps using [palette].
+     */
+    var appMode: String
+        get() = p.getString("app_mode", "auto") ?: "auto"
+        set(v) = edit { putString("app_mode", v) }
+
     fun palette(): Palette = Themes.withAccent(Themes.byId(theme), accent)
+
+    /** Palette for the setup app; never leaks into the keyboard surface. */
+    fun appPalette(): Palette {
+        val base = palette()
+        val light = when (appMode) {
+            "light" -> true
+            "dark" -> false
+            else -> base.light
+        }
+        if (light == base.light) return base
+        return Themes.withAccent(Themes.byId(if (light) "paper" else "graphite"), accent)
+    }
 
     fun isTurkishLayout() = layout == "trq"
 

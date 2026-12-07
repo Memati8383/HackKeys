@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -32,8 +33,10 @@ import android.widget.Toast
 import dev.hackkeys.core.Palette
 import dev.hackkeys.core.Prefs
 import dev.hackkeys.core.Themes
+import dev.hackkeys.ui.FlagView
 import dev.hackkeys.ui.HkSwitch
 import dev.hackkeys.ui.MiniKeyboardView
+import dev.hackkeys.ui.ModeIconView
 import dev.hackkeys.ui.card
 import dev.hackkeys.ui.chip
 import dev.hackkeys.ui.dp
@@ -59,6 +62,10 @@ class MainActivity : Activity() {
     private lateinit var navHost: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
+    private lateinit var drawerScrim: View
+    private lateinit var drawer: FrameLayout
+    private var drawerOpen = false
+    private var drawerWidth = 0
     private var testField: EditText? = null
 
     /** 0 = Kurulum, 1 = Dene, 2 = Görünüm, 3 = Ayarlar. */
@@ -66,6 +73,11 @@ class MainActivity : Activity() {
     private var navShown = true
     private var insetTop = -1
     private var insetNav = -1
+
+    private val isTr: Boolean get() = prefs.uiLang != "en"
+
+    /** Tiny inline translator: the setup app is the only surface with a language switch. */
+    private fun s(tr: String, en: String): String = if (isTr) tr else en
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +113,13 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (tab != 0) setTab(0) else super.onBackPressed()
+        if (drawerOpen) {
+            closeDrawer()
+        } else if (tab != 0) {
+            setTab(0)
+        } else {
+            super.onBackPressed()
+        }
     }
 
     // ------------------------------------------------------------------ scaffold
@@ -143,6 +161,25 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
+        drawerWidth = minOf((resources.displayMetrics.widthPixels * 0.84f).toInt(), dp(340f))
+        drawerScrim = View(this).apply {
+            setBackgroundColor(0x99000000.toInt())
+            alpha = 0f
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { closeDrawer() }
+        }
+        root.addView(drawerScrim, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+        drawer = FrameLayout(this).apply {
+            visibility = View.GONE
+            translationX = -drawerWidth.toFloat()
+        }
+        root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            gravity = Gravity.START
+        })
+
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             root.setOnApplyWindowInsetsListener { _, insets ->
@@ -157,6 +194,9 @@ class MainActivity : Activity() {
                 if (nav != insetNav) {
                     insetNav = nav
                     navHost.setPadding(0, 0, 0, nav)
+                }
+                if (top != drawer.paddingTop || nav != drawer.paddingBottom) {
+                    drawer.setPadding(0, top, 0, nav)
                 }
                 // The window does not resize itself here; the IME inset becomes
                 // scrollable room so the demo field can rise above the keyboard.
@@ -173,7 +213,7 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        pal = prefs.palette()
+        pal = prefs.appPalette()
         applySystemBars()
         root.setBackgroundColor(pal.bg)
 
@@ -188,6 +228,12 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(58f),
         ))
 
+        drawer.setBackgroundColor(pal.surface)
+        drawer.removeAllViews()
+        drawer.addView(drawerPanel(), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+
         content.removeAllViews()
         when (tab) {
             1 -> pageTry()
@@ -197,9 +243,137 @@ class MainActivity : Activity() {
         }
     }
 
+    // ------------------------------------------------------------------ drawer
+
+    private fun openDrawer() {
+        if (drawerOpen) return
+        drawerOpen = true
+        drawerScrim.animate().cancel()
+        drawer.animate().cancel()
+        drawerScrim.visibility = View.VISIBLE
+        drawerScrim.alpha = 0f
+        drawerScrim.animate().alpha(1f).setDuration(180).start()
+        drawer.visibility = View.VISIBLE
+        drawer.translationX = -drawerWidth.toFloat()
+        drawer.animate()
+            .translationX(0f)
+            .setDuration(230)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun closeDrawer() {
+        if (!drawerOpen) return
+        drawerOpen = false
+        drawerScrim.animate().cancel()
+        drawer.animate().cancel()
+        drawerScrim.animate().alpha(0f).setDuration(150).withEndAction {
+            drawerScrim.visibility = View.GONE
+        }.start()
+        drawer.animate()
+            .translationX(-drawerWidth.toFloat())
+            .setDuration(200)
+            .withEndAction { drawer.visibility = View.GONE }
+            .start()
+    }
+
+    private fun drawerPanel(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.setPadding(dp(16f), dp(18f), dp(16f), dp(14f))
+
+        val head = hl()
+        val logo = ImageView(this)
+        logo.setImageResource(R.drawable.ic_launcher_foreground)
+        logo.setPadding(dp(5f), dp(5f), dp(5f), dp(5f))
+        logo.background = rounded(pal.raised, 10f, pal.line, 1f)
+        head.addView(logo, LinearLayout.LayoutParams(dp(42f), dp(42f)))
+        val names = vl()
+        names.setPadding(dp(11f), 0, 0, 0)
+        names.addView(tv("HACKKEYS", 15f, pal.text, mono = true, bold = true).apply { letterSpacing = 0.18f })
+        names.addView(tv(s("SÜRÜM 5.0.0 · YEREL", "VERSION 5.0.0 · LOCAL"), 9f, pal.muted, mono = true))
+        head.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(head)
+        col.addView(space(18f))
+
+        val titles = tabTitles()
+        for (i in titles.indices) {
+            col.addView(drawerItem(i, titles[i]))
+            col.addView(space(4f))
+        }
+
+        col.addView(space(10f))
+        col.addView(View(this).apply { setBackgroundColor(pal.line) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+        col.addView(space(10f))
+        col.addView(drawerCaption(s("SİSTEM", "SYSTEM")))
+        col.addView(drawerAction(s("Klavye ayarları", "Keyboard settings"), "↗") {
+            closeDrawer()
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        })
+        col.addView(drawerAction(s("Klavye seç", "Choose keyboard"), "↗") {
+            closeDrawer()
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showInputMethodPicker()
+        })
+
+        col.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
+        col.addView(space(8f))
+        col.addView(drawerAction(s("Kaynak kodu", "Source code"), "→") {
+            closeDrawer()
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Memati8383/HackKeys"))) }
+        })
+        col.addView(space(6f))
+        col.addView(tv("MIT · ${if (isTr) "yerel" else "local"}", 9f, Themes.alpha(pal.muted, 180), mono = true))
+        return col
+    }
+
+    private fun drawerCaption(text: String): View =
+        tv(text, 8.5f, Themes.alpha(pal.muted, 210), mono = true, bold = true).apply {
+            letterSpacing = 0.18f
+            setPadding(dp(2f), dp(2f), dp(2f), dp(7f))
+        }
+
+    private fun drawerItem(index: Int, title: String): View {
+        val selected = index == tab
+        val row = hl()
+        row.setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
+        row.background = if (selected)
+            rounded(Themes.alpha(pal.accent, 12), 10f, Themes.alpha(pal.accent, 70), 1f)
+        else
+            pressable(0x00000000, 10f, Themes.alpha(pal.text, 10))
+        val num = tv("0${index + 1}", 9f, if (selected) pal.accent else pal.muted, mono = true, bold = true)
+        num.gravity = Gravity.CENTER
+        num.letterSpacing = 0.1f
+        row.addView(num, LinearLayout.LayoutParams(dp(30f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(tv(title, 13f, pal.text, mono = true, bold = selected),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(tv("›", 15f, if (selected) pal.accent else pal.muted, mono = true).apply { gravity = Gravity.CENTER })
+        row.setOnClickListener {
+            closeDrawer()
+            setTab(index)
+        }
+        return row
+    }
+
+    private fun drawerAction(title: String, glyph: String, onClick: () -> Unit): View {
+        val row = hl()
+        row.setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+        row.background = pressable(0x00000000, 9f, Themes.alpha(pal.text, 10))
+        row.addView(tv(title, 12f, pal.text, mono = false),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(tv(glyph, 13f, pal.muted, mono = true).apply { gravity = Gravity.CENTER })
+        row.setOnClickListener { onClick() }
+        return row
+    }
+
     // ------------------------------------------------------------------ tabs
 
-    private val tabTitles = listOf("KURULUM", "DENE", "GÖRÜNÜM", "AYARLAR")
+    private fun tabTitles(): List<String> = listOf(
+        s("KURULUM", "SETUP"),
+        s("DENE", "TRY"),
+        s("GÖRÜNÜM", "STYLE"),
+        s("AYARLAR", "SETTINGS"),
+    )
 
     private fun setTab(i: Int) {
         if (i == tab) {
@@ -210,6 +384,10 @@ class MainActivity : Activity() {
         testField = null
         refresh()
         scroll.scrollTo(0, 0)
+        fadeIn()
+    }
+
+    private fun fadeIn() {
         content.alpha = 0f
         content.translationY = dpf(10f)
         content.animate()
@@ -242,7 +420,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
         }
-        for (i in tabTitles.indices) {
+        val titles = tabTitles()
+        for (i in titles.indices) {
             val selected = i == tab
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -257,7 +436,7 @@ class MainActivity : Activity() {
             val num = tv("0${i + 1}", 8f, if (selected) pal.accent else Themes.alpha(pal.muted, 200), mono = true, bold = true)
             num.gravity = Gravity.CENTER
             num.letterSpacing = 0.12f
-            val name = tv(tabTitles[i], 10.5f, if (selected) pal.text else pal.muted, mono = true, bold = selected)
+            val name = tv(titles[i], 10.5f, if (selected) pal.text else pal.muted, mono = true, bold = selected)
             name.gravity = Gravity.CENTER
             name.letterSpacing = 0.1f
             item.addView(num)
@@ -294,56 +473,139 @@ class MainActivity : Activity() {
         content.addView(space(14f))
         content.addView(sizeCard())
         content.addView(space(10f))
-        content.addView(hintCard("Tema ve ölçü değişiklikleri klavyeye anında uygulanır."))
+        content.addView(hintCard(s(
+            "Tema ve ölçü değişiklikleri klavyeye anında uygulanır.",
+            "Theme and size changes apply to the keyboard instantly.",
+        )))
     }
 
     private fun pageSettings() {
         content.addView(quickSettings())
         content.addView(space(12f))
-        content.addView(hintCard("Sayı satırı, tek el, yüzen klavye ve daha fazlası klavyenin kendi ayar panelinde."))
+        content.addView(hintCard(s(
+            "Sayı satırı, tek el, yüzen klavye ve daha fazlası klavyenin kendi ayar panelinde.",
+            "Number row, one-handed, floating and more live in the keyboard's own settings panel.",
+        )))
         content.addView(space(14f))
         content.addView(footer())
     }
 
     private fun header(): View {
         val row = hl()
+        row.addView(menuButton(), LinearLayout.LayoutParams(dp(32f), dp(36f)))
+
         val logo = ImageView(this)
         logo.setImageResource(R.drawable.ic_launcher_foreground)
         logo.setPadding(dp(5f), dp(5f), dp(5f), dp(5f))
         logo.background = rounded(pal.surface, 10f, pal.line, 1f)
-        row.addView(logo, LinearLayout.LayoutParams(dp(38f), dp(38f)))
+        row.addView(logo, LinearLayout.LayoutParams(dp(36f), dp(36f)).apply { leftMargin = dp(8f) })
 
         val names = vl()
-        names.setPadding(dp(10f), 0, 0, 0)
+        names.setPadding(dp(9f), 0, dp(6f), 0)
         names.addView(tv("HACKKEYS", 15f, pal.text, mono = true, bold = true).apply {
-            letterSpacing = 0.18f
+            letterSpacing = 0.16f
         })
         names.addView(tv("IME / 05", 9f, pal.muted, mono = true).apply { letterSpacing = 0.14f })
         row.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        val pill = tv("YEREL", 9f, pal.accent, mono = true, bold = true)
-        pill.gravity = Gravity.CENTER
-        pill.letterSpacing = 0.12f
-        pill.background = rounded(Themes.alpha(pal.accent, 20), 20f, Themes.alpha(pal.accent, 70), 1f)
-        pill.setPadding(dp(9f), dp(5f), dp(9f), dp(5f))
-        row.addView(pill)
+        row.addView(langSwitch(), LinearLayout.LayoutParams(dp(52f), dp(28f)).apply { rightMargin = dp(6f) })
+        row.addView(themeSwitch(), LinearLayout.LayoutParams(dp(52f), dp(28f)))
         return row
     }
+
+    private fun menuButton(): View {
+        val box = FrameLayout(this).apply {
+            background = pressable(0x00000000, 10f, Themes.alpha(pal.text, 14))
+            isClickable = true
+            contentDescription = s("Menü", "Menu")
+            setOnClickListener { openDrawer() }
+        }
+        val lines = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        for (i in 0 until 3) {
+            val lp = LinearLayout.LayoutParams(dp(16f), dp(1.8f))
+            if (i > 0) lp.topMargin = dp(3.5f)
+            lines.addView(View(this).apply { setBackgroundColor(pal.text) }, lp)
+        }
+        box.addView(lines, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { gravity = Gravity.CENTER })
+        return box
+    }
+
+    /** Two-cell segmented control: used for the flag pair and the sun/moon pair. */
+    private fun segment(count: Int, selected: Int, cell: (Int) -> View, onPick: (Int) -> Unit): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(pal.raised, 8f, pal.line, 1f)
+            setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
+        }
+        for (i in 0 until count) {
+            val holder = FrameLayout(this).apply {
+                isClickable = true
+                background = if (i == selected) rounded(Themes.alpha(pal.accent, 24), 6f) else null
+                setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+                setOnClickListener { onPick(i) }
+            }
+            holder.addView(cell(i), FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+            box.addView(holder, LinearLayout.LayoutParams(dp(24f), ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        return box
+    }
+
+    private fun langSwitch(): View = segment(
+        count = 2,
+        selected = if (isTr) 0 else 1,
+        cell = { i -> FlagView(this, if (i == 0) "tr" else "uk") },
+        onPick = { i ->
+            val lang = if (i == 0) "tr" else "en"
+            if (prefs.uiLang != lang) {
+                prefs.uiLang = lang
+                refresh()
+                fadeIn()
+            }
+        },
+    )
+
+    private fun themeSwitch(): View = segment(
+        count = 2,
+        selected = if (pal.light) 0 else 1,
+        cell = { i ->
+            val isSun = i == 0
+            ModeIconView(this, sun = isSun, tint = if (isSun == pal.light) pal.accent else pal.muted)
+        },
+        onPick = { i ->
+            val wantLight = i == 0
+            if (wantLight != pal.light) {
+                prefs.appMode = if (wantLight) "light" else "dark"
+                refresh()
+                fadeIn()
+            }
+        },
+    )
 
     private fun hero(): View {
         val box = vl()
         box.setPadding(0, dp(2f), 0, 0)
-        box.addView(tv("CEBİNDE BİR TERMİNAL.", 9f, pal.muted, mono = true, bold = true).apply {
+        box.addView(tv(s("CEBİNDE BİR TERMİNAL.", "A TERMINAL IN YOUR POCKET."), 9f, pal.muted, mono = true, bold = true).apply {
             letterSpacing = 0.18f
         })
         box.addView(space(7f))
-        val title = tv("Yaz. Kaydır.\nTerminalde kal.", 29f, pal.text, mono = false, bold = true)
+        val title = tv(s("Yaz. Kaydır.\nTerminalde kal.", "Type. Swipe.\nStay in the terminal."), 29f, pal.text, mono = false, bold = true)
         title.setLineSpacing(dpf(2f), 1f)
         box.addView(title)
         box.addView(space(9f))
         val sub = tv(
-            "Sessiz, hızlı ve tamamen yerel bir hacker klavyesi. " +
-                "Sunucu yok, reklam yok, ağ izni yok.",
+            s(
+                "Sessiz, hızlı ve tamamen yerel bir hacker klavyesi. " +
+                    "Sunucu yok, reklam yok, ağ izni yok.",
+                "A quiet, fast, fully local hacker keyboard. " +
+                    "No server, no ads, no network permission.",
+            ),
             13f, pal.muted,
         )
         sub.setLineSpacing(dpf(2f), 1f)
@@ -351,18 +613,25 @@ class MainActivity : Activity() {
         box.addView(space(16f))
 
         val preview = FrameLayout(this)
+        // The mini keyboard must show the real keyboard theme, not the app's
+        // light/dark override, otherwise the preview lies about the keyboard.
+        val kb = prefs.palette()
         preview.background = rounded(pal.surface, 14f, pal.line, 1f)
         preview.setPadding(dp(12f), dp(10f), dp(12f), dp(12f))
-        val mini = MiniKeyboardView(this).apply { palette = pal }
+        val mini = MiniKeyboardView(this).apply { palette = kb }
         preview.addView(mini, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(92f),
         ).apply { topMargin = dp(20f) })
-        val cap = tv(if (prefs.layout == "trq") "TÜRKÇE Q · YEREL" else "QWERTY · YEREL", 8.5f, pal.muted, mono = true)
+        val cap = tv(
+            if (prefs.layout == "trq") s("TÜRKÇE Q · YEREL", "TURKISH Q · LOCAL")
+            else s("QWERTY · YEREL", "QWERTY · LOCAL"),
+            8.5f, pal.muted, mono = true,
+        )
         cap.letterSpacing = 0.12f
         preview.addView(cap, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { gravity = Gravity.TOP or Gravity.START })
-        val theme = tv(pal.name.uppercase(), 8.5f, pal.accent, mono = true, bold = true)
+        val theme = tv(kb.name.uppercase(), 8.5f, kb.accent, mono = true, bold = true)
         theme.letterSpacing = 0.12f
         preview.addView(theme, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -375,13 +644,13 @@ class MainActivity : Activity() {
 
     private fun setupSection(): View {
         val col = vl()
-        col.addView(sectionLabel("01", "KURULUM"))
+        col.addView(sectionLabel("01", s("KURULUM", "SETUP")))
         val enabled = imeEnabled()
         val selected = imeSelected()
         val mic = micGranted()
         val done = listOf(enabled, selected, mic).count { it }
 
-        val status = tv("$done/3 tamam", 10f, if (done == 3) pal.accent else pal.muted, mono = true, bold = true)
+        val status = tv(s("$done/3 tamam", "$done/3 done"), 10f, if (done == 3) pal.accent else pal.muted, mono = true, bold = true)
         status.gravity = Gravity.CENTER
         status.background = rounded(if (done == 3) Themes.alpha(pal.accent, 18) else pal.raised, 20f, pal.line, 1f)
         status.setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
@@ -391,27 +660,27 @@ class MainActivity : Activity() {
         col.addView(space(8f))
 
         col.addView(step(
-            1, "Klavyeyi etkinleştir",
-            "Sistem ayarlarında HackKeys'i aç.",
-            enabled, if (enabled) "TAMAM" else "AÇ",
+            1, s("Klavyeyi etkinleştir", "Enable the keyboard"),
+            s("Sistem ayarlarında HackKeys'i aç.", "Turn HackKeys on in system settings."),
+            enabled, if (enabled) s("TAMAM", "DONE") else s("AÇ", "OPEN"),
         ) { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) })
 
         col.addView(step(
-            2, "HackKeys'i seç",
-            "Aktif klavye olarak HackKeys'i seç.",
-            selected, if (selected) "TAMAM" else "SEÇ",
+            2, s("HackKeys'i seç", "Select HackKeys"),
+            s("Aktif klavye olarak HackKeys'i seç.", "Pick HackKeys as the active keyboard."),
+            selected, if (selected) s("TAMAM", "DONE") else s("SEÇ", "PICK"),
         ) {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
         })
 
         col.addView(step(
-            3, "Mikrofon izni",
-            "Sesle yazma için isteğe bağlı.",
-            mic, if (mic) "TAMAM" else "İZİN",
+            3, s("Mikrofon izni", "Microphone"),
+            s("Sesle yazma için isteğe bağlı.", "Optional, for voice typing."),
+            mic, if (mic) s("TAMAM", "DONE") else s("İZİN", "ALLOW"),
         ) {
             if (!mic) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7)
-            else toast("Mikrofon izni zaten açık")
+            else toast(s("Mikrofon izni zaten açık", "Microphone permission is already granted"))
         })
         return col
     }
@@ -448,12 +717,12 @@ class MainActivity : Activity() {
 
     private fun trySection(): View {
         val col = vl()
-        col.addView(sectionLabel("02", "DENE"))
+        col.addView(sectionLabel("02", s("DENE", "TRY")))
         val box = card(pal, 14f)
         val head = hl()
-        head.addView(tv("DENEME ALANI", 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f },
+        head.addView(tv(s("DENEME ALANI", "PLAYGROUND"), 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val open = tv("KLAVYEYİ AÇ", 9f, pal.accent, mono = true, bold = true)
+        val open = tv(s("KLAVYEYİ AÇ", "OPEN KEYBOARD"), 9f, pal.accent, mono = true, bold = true)
         open.setPadding(dp(8f), dp(5f), dp(8f), dp(5f))
         open.background = pressable(Themes.alpha(pal.accent, 14), 7f, Themes.alpha(pal.accent, 30))
         head.addView(open)
@@ -461,7 +730,7 @@ class MainActivity : Activity() {
         box.addView(space(8f))
 
         val field = EditText(this)
-        field.hint = "> buraya dokun ve yaz…"
+        field.hint = s("> buraya dokun ve yaz…", "> tap here and type…")
         field.setTextColor(pal.text)
         field.setHintTextColor(Themes.alpha(pal.muted, 190))
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -489,7 +758,10 @@ class MainActivity : Activity() {
         col.addView(box)
 
         val note = tv(
-            "İpucu: boşluk tuşunda kaydır → imleç. ⌫ sola kaydır → kelime sil.",
+            s(
+                "İpucu: boşluk tuşunda kaydır → imleç. Sil tuşunu sola kaydır → kelime sil.",
+                "Tip: drag on space → cursor. Swipe the delete key left → delete word.",
+            ),
             10f, Themes.alpha(pal.muted, 200), mono = false,
         )
         note.setPadding(dp(2f), dp(7f), dp(2f), 0)
@@ -520,7 +792,7 @@ class MainActivity : Activity() {
 
     private fun appearanceSection(): View {
         val col = vl()
-        col.addView(sectionLabel("03", "GÖRÜNÜM"))
+        col.addView(sectionLabel("03", s("GÖRÜNÜM", "STYLE")))
         val grid = GridLayout(this).apply { columnCount = 2 }
         for (theme in Themes.all) {
             val cell = vl()
@@ -580,13 +852,13 @@ class MainActivity : Activity() {
 
     private fun quickSettings(): View {
         val col = vl()
-        col.addView(sectionLabel("04", "AYARLAR"))
+        col.addView(sectionLabel("04", s("AYARLAR", "SETTINGS")))
 
         val layoutRow = card(pal, 12f)
-        layoutRow.addView(tv("DÜZEN", 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
+        layoutRow.addView(tv(s("DÜZEN", "LAYOUT"), 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
         val chips = hl()
         chips.setPadding(0, dp(6f), 0, 0)
-        for ((id, name) in listOf("qwerty" to "QWERTY", "trq" to "TÜRKÇE Q")) {
+        for ((id, name) in listOf("qwerty" to "QWERTY", "trq" to s("TÜRKÇE Q", "TURKISH Q"))) {
             val c = chip(name, pal, prefs.layout == id) {
                 prefs.layout = id
                 refresh()
@@ -600,11 +872,11 @@ class MainActivity : Activity() {
         col.addView(space(8f))
 
         val opts = card(pal, 12f)
-        opts.addView(toggle("Kelime önerileri", prefs.suggestions) { prefs.suggestions = it })
-        opts.addView(toggle("Otomatik düzeltme", prefs.autocorrect) { prefs.autocorrect = it })
-        opts.addView(toggle("Kaydırarak yaz", prefs.glide) { prefs.glide = it })
-        opts.addView(toggle("Tuş sesi", prefs.sound) { prefs.sound = it })
-        opts.addView(toggle("Titreşim", prefs.vibrate) { prefs.vibrate = it })
+        opts.addView(toggle(s("Kelime önerileri", "Word suggestions"), prefs.suggestions) { prefs.suggestions = it })
+        opts.addView(toggle(s("Otomatik düzeltme", "Autocorrect"), prefs.autocorrect) { prefs.autocorrect = it })
+        opts.addView(toggle(s("Kaydırarak yaz", "Swipe typing"), prefs.glide) { prefs.glide = it })
+        opts.addView(toggle(s("Tuş sesi", "Key sound"), prefs.sound) { prefs.sound = it })
+        opts.addView(toggle(s("Titreşim", "Vibration"), prefs.vibrate) { prefs.vibrate = it })
         col.addView(opts)
         return col
     }
@@ -612,7 +884,7 @@ class MainActivity : Activity() {
     /** Key height lives with the visual settings, not with the behaviour toggles. */
     private fun sizeCard(): View {
         val size = card(pal, 12f)
-        size.addView(tv("TUŞ YÜKSEKLİĞİ", 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
+        size.addView(tv(s("TUŞ YÜKSEKLİĞİ", "KEY HEIGHT"), 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
         val sizeRow = hl()
         sizeRow.setPadding(0, dp(5f), 0, 0)
         val minus = tiny("−")
@@ -635,13 +907,19 @@ class MainActivity : Activity() {
 
     private fun tipsCard(): View {
         val box = card(pal, 14f)
-        box.addView(tv("KISAYOLLAR", 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
-        val tips = listOf(
+        box.addView(tv(s("KISAYOLLAR", "SHORTCUTS"), 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
+        val tips = if (isTr) listOf(
             "boşluk + kaydır" to "imleci harf harf gezdir",
-            "⌫ sola kaydır" to "son kelimeyi sil",
+            "sil tuşu + sola kaydır" to "son kelimeyi sil",
             "tuşu basılı tut" to "aksenli ve alternatif karakterler",
             "boşluğa çift dokun" to "nokta ve boşluk",
             "FN katmanı" to "F1–F12, Ctrl kombinasyonları, oklar",
+        ) else listOf(
+            "drag on space" to "walk the cursor letter by letter",
+            "swipe delete left" to "delete the last word",
+            "hold a key" to "accented and alternate characters",
+            "double-tap space" to "period and space",
+            "FN layer" to "F1–F12, Ctrl combos, arrows",
         )
         for ((i, tip) in tips.withIndex()) {
             if (i > 0) box.addView(hairline(), LinearLayout.LayoutParams(
@@ -691,13 +969,17 @@ class MainActivity : Activity() {
     private fun privacyCard(): View {
         val box = card(pal, 14f)
         box.background = rounded(Themes.blend(pal.surface, pal.accent, 0.05f), 14f, Themes.alpha(pal.accent, 55), 1f)
-        box.addView(tv("GİZLİLİK", 9.5f, pal.accent, mono = true, bold = true).apply { letterSpacing = 0.14f })
+        box.addView(tv(s("GİZLİLİK", "PRIVACY"), 9.5f, pal.accent, mono = true, bold = true).apply { letterSpacing = 0.14f })
         box.addView(space(7f))
-        box.addView(tv("Ağ izni yok.", 18f, pal.text, mono = false, bold = true))
+        box.addView(tv(s("Ağ izni yok.", "No network permission."), 18f, pal.text, mono = false, bold = true))
         box.addView(space(4f))
         box.addView(tv(
-            "Klavye hiçbir veri göndermez. Öğrenilen kelimeler, pano ve kısayollar " +
-                "yalnızca cihazda saklanır. Android manifestinde INTERNET izni bulunmaz.",
+            s(
+                "Klavye hiçbir veri göndermez. Öğrenilen kelimeler, pano ve kısayollar " +
+                    "yalnızca cihazda saklanır. Android manifestinde INTERNET izni bulunmaz.",
+                "The keyboard never sends data. Learned words, clipboard and shortcuts " +
+                    "live only on the device. The Android manifest has no INTERNET permission.",
+            ),
             12f, pal.muted,
         ).apply { setLineSpacing(dpf(2f), 1f) })
         return box
@@ -708,7 +990,7 @@ class MainActivity : Activity() {
         col.gravity = Gravity.CENTER_HORIZONTAL
         col.addView(tv("HACKKEYS 5.0.0", 9f, pal.muted, mono = true).apply { letterSpacing = 0.18f })
         col.addView(space(3f))
-        col.addView(tv("MIT · yerel · reklamsız", 9f, Themes.alpha(pal.muted, 170), mono = true))
+        col.addView(tv(s("MIT · yerel · reklamsız", "MIT · local · no ads"), 9f, Themes.alpha(pal.muted, 170), mono = true))
         return col
     }
 
