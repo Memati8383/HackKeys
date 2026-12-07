@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
 import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -53,9 +54,18 @@ class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var pal: Palette
     private lateinit var root: FrameLayout
+    private lateinit var shell: LinearLayout
+    private lateinit var headerHost: LinearLayout
+    private lateinit var navHost: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
     private var testField: EditText? = null
+
+    /** 0 = Kurulum, 1 = Dene, 2 = Görünüm, 3 = Ayarlar. */
+    private var tab = 0
+    private var navShown = true
+    private var insetTop = -1
+    private var insetNav = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +99,11 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (tab != 0) setTab(0) else super.onBackPressed()
+    }
+
     // ------------------------------------------------------------------ scaffold
 
     private fun build() {
@@ -99,13 +114,32 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
+        shell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        headerHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18f), dp(10f), dp(18f), dp(4f))
+        }
+        shell.addView(headerHost, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+
         scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.clipToPadding = false
         content = vl()
-        content.setPadding(dp(18f), dp(16f), dp(18f), dp(28f))
+        content.setPadding(dp(18f), dp(2f), dp(18f), dp(26f))
         scroll.addView(content)
-        root.addView(scroll, FrameLayout.LayoutParams(
+        shell.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+        ))
+
+        navHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        shell.addView(navHost, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+
+        root.addView(shell, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
@@ -115,10 +149,19 @@ class MainActivity : Activity() {
                 val top = insets.getInsets(WindowInsets.Type.statusBars()).top
                 val nav = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                 val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
-                val bottom = maxOf(nav, ime)
-                if (scroll.paddingTop != top || scroll.paddingBottom != bottom) {
-                    scroll.setPadding(0, top, 0, bottom)
+
+                if (top != insetTop) {
+                    insetTop = top
+                    headerHost.setPadding(dp(18f), top + dp(8f), dp(18f), dp(4f))
                 }
+                if (nav != insetNav) {
+                    insetNav = nav
+                    navHost.setPadding(0, 0, 0, nav)
+                }
+                // The window does not resize itself here; the IME inset becomes
+                // scrollable room so the demo field can rise above the keyboard.
+                if (scroll.paddingBottom != ime) scroll.setPadding(0, 0, 0, ime)
+                setNavVisible(ime == 0)
                 if (ime > 0) bringTestFieldIntoView()
                 insets
             }
@@ -133,21 +176,132 @@ class MainActivity : Activity() {
         pal = prefs.palette()
         applySystemBars()
         root.setBackgroundColor(pal.bg)
+
+        headerHost.removeAllViews()
+        headerHost.addView(header())
+
+        navHost.setBackgroundColor(pal.surface)
+        navHost.removeAllViews()
+        navHost.addView(View(this).apply { setBackgroundColor(pal.line) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
+        navHost.addView(bottomNav(), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(58f),
+        ))
+
         content.removeAllViews()
-        content.addView(header())
-        content.addView(space(18f))
+        when (tab) {
+            1 -> pageTry()
+            2 -> pageLook()
+            3 -> pageSettings()
+            else -> pageSetup()
+        }
+    }
+
+    // ------------------------------------------------------------------ tabs
+
+    private val tabTitles = listOf("KURULUM", "DENE", "GÖRÜNÜM", "AYARLAR")
+
+    private fun setTab(i: Int) {
+        if (i == tab) {
+            scroll.smoothScrollTo(0, 0)
+            return
+        }
+        tab = i
+        testField = null
+        refresh()
+        scroll.scrollTo(0, 0)
+        content.alpha = 0f
+        content.translationY = dpf(10f)
+        content.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(180)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    /** Hide the tab bar while the IME is up; the demo field gets the room. */
+    private fun setNavVisible(show: Boolean) {
+        if (navShown == show || !::navHost.isInitialized) return
+        navShown = show
+        navHost.animate().cancel()
+        if (show) {
+            navHost.visibility = View.VISIBLE
+            navHost.alpha = 0f
+            navHost.animate().alpha(1f).setDuration(140).start()
+        } else {
+            navHost.animate().alpha(0f).setDuration(120).withEndAction {
+                navHost.visibility = View.GONE
+                navHost.alpha = 1f
+            }.start()
+        }
+    }
+
+    private fun bottomNav(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+        }
+        for (i in tabTitles.indices) {
+            val selected = i == tab
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                background = if (selected)
+                    rounded(Themes.alpha(pal.accent, 14), 10f, Themes.alpha(pal.accent, 80), 1f)
+                else
+                    pressable(0x00000000, 10f, Themes.alpha(pal.text, 11))
+            }
+            val num = tv("0${i + 1}", 8f, if (selected) pal.accent else Themes.alpha(pal.muted, 200), mono = true, bold = true)
+            num.gravity = Gravity.CENTER
+            num.letterSpacing = 0.12f
+            val name = tv(tabTitles[i], 10.5f, if (selected) pal.text else pal.muted, mono = true, bold = selected)
+            name.gravity = Gravity.CENTER
+            name.letterSpacing = 0.1f
+            item.addView(num)
+            item.addView(space(2f))
+            item.addView(name)
+            item.setOnClickListener { setTab(i) }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            lp.setMargins(dp(3f), 0, dp(3f), 0)
+            bar.addView(item, lp)
+        }
+        return bar
+    }
+
+    // ------------------------------------------------------------------ pages
+
+    private fun pageSetup() {
         content.addView(hero())
-        content.addView(space(20f))
-        content.addView(setupSection())
-        content.addView(space(22f))
-        content.addView(trySection())
-        content.addView(space(22f))
-        content.addView(appearanceSection())
-        content.addView(space(22f))
-        content.addView(quickSettings())
-        content.addView(space(22f))
-        content.addView(privacyCard())
         content.addView(space(18f))
+        content.addView(setupSection())
+        content.addView(space(14f))
+        content.addView(privacyCard())
+        content.addView(space(16f))
+        content.addView(footer())
+    }
+
+    private fun pageTry() {
+        content.addView(trySection())
+        content.addView(space(14f))
+        content.addView(tipsCard())
+    }
+
+    private fun pageLook() {
+        content.addView(appearanceSection())
+        content.addView(space(14f))
+        content.addView(sizeCard())
+        content.addView(space(10f))
+        content.addView(hintCard("Tema ve ölçü değişiklikleri klavyeye anında uygulanır."))
+    }
+
+    private fun pageSettings() {
+        content.addView(quickSettings())
+        content.addView(space(12f))
+        content.addView(hintCard("Sayı satırı, tek el, yüzen klavye ve daha fazlası klavyenin kendi ayar panelinde."))
+        content.addView(space(14f))
         content.addView(footer())
     }
 
@@ -357,7 +511,8 @@ class MainActivity : Activity() {
         field.getLocationInWindow(fieldLoc)
         scroll.getLocationInWindow(scrollLoc)
         val visibleTop = scrollLoc[1] + scroll.paddingTop
-        val target = scroll.scrollY + (fieldLoc[1] - visibleTop) - dp(14f)
+        // Leave room for the section label and card header of the demo block.
+        val target = scroll.scrollY + (fieldLoc[1] - visibleTop) - dp(86f)
         scroll.smoothScrollTo(0, target.coerceAtLeast(0))
     }
 
@@ -451,8 +606,11 @@ class MainActivity : Activity() {
         opts.addView(toggle("Tuş sesi", prefs.sound) { prefs.sound = it })
         opts.addView(toggle("Titreşim", prefs.vibrate) { prefs.vibrate = it })
         col.addView(opts)
-        col.addView(space(8f))
+        return col
+    }
 
+    /** Key height lives with the visual settings, not with the behaviour toggles. */
+    private fun sizeCard(): View {
         val size = card(pal, 12f)
         size.addView(tv("TUŞ YÜKSEKLİĞİ", 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
         val sizeRow = hl()
@@ -472,8 +630,42 @@ class MainActivity : Activity() {
         sizeRow.addView(value, LinearLayout.LayoutParams(0, dp(32f), 1f))
         sizeRow.addView(plus, LinearLayout.LayoutParams(dp(34f), dp(32f)))
         size.addView(sizeRow)
-        col.addView(size)
-        return col
+        return size
+    }
+
+    private fun tipsCard(): View {
+        val box = card(pal, 14f)
+        box.addView(tv("KISAYOLLAR", 9f, pal.muted, mono = true, bold = true).apply { letterSpacing = 0.14f })
+        val tips = listOf(
+            "boşluk + kaydır" to "imleci harf harf gezdir",
+            "⌫ sola kaydır" to "son kelimeyi sil",
+            "tuşu basılı tut" to "aksenli ve alternatif karakterler",
+            "boşluğa çift dokun" to "nokta ve boşluk",
+            "FN katmanı" to "F1–F12, Ctrl kombinasyonları, oklar",
+        )
+        for ((i, tip) in tips.withIndex()) {
+            if (i > 0) box.addView(hairline(), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1f),
+            ))
+            val row = vl()
+            row.setPadding(0, dp(8f), 0, dp(8f))
+            row.addView(tv(tip.first, 10.5f, pal.accent, mono = true, bold = true))
+            row.addView(space(2f))
+            row.addView(tv(tip.second, 10.5f, pal.muted))
+            box.addView(row)
+        }
+        return box
+    }
+
+    private fun hintCard(text: String): View {
+        val box = card(pal, 12f)
+        box.background = rounded(Themes.alpha(pal.accent, 6), 12f, Themes.alpha(pal.accent, 40), 1f)
+        box.addView(tv(text, 11f, pal.muted).apply { setLineSpacing(dpf(2f), 1f) })
+        return box
+    }
+
+    private fun hairline(): View = View(this).apply {
+        setBackgroundColor(Themes.alpha(pal.line, 220))
     }
 
     private fun toggle(text: String, checked: Boolean, onChange: (Boolean) -> Unit): View {
@@ -499,7 +691,7 @@ class MainActivity : Activity() {
     private fun privacyCard(): View {
         val box = card(pal, 14f)
         box.background = rounded(Themes.blend(pal.surface, pal.accent, 0.05f), 14f, Themes.alpha(pal.accent, 55), 1f)
-        box.addView(tv("05 · GİZLİLİK", 9.5f, pal.accent, mono = true, bold = true).apply { letterSpacing = 0.14f })
+        box.addView(tv("GİZLİLİK", 9.5f, pal.accent, mono = true, bold = true).apply { letterSpacing = 0.14f })
         box.addView(space(7f))
         box.addView(tv("Ağ izni yok.", 18f, pal.text, mono = false, bold = true))
         box.addView(space(4f))
