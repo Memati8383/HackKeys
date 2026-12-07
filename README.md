@@ -11,11 +11,34 @@ cihazdan çıkmaz.
 ![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)
 ![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7f52ff)
 
+<table>
+  <tr>
+    <td><img src="docs/screenshots/01-home.jpg" width="200" alt="Kurulum ekranı"></td>
+    <td><img src="docs/screenshots/02-themes.jpg" width="200" alt="Temalar ve ayarlar"></td>
+    <td><img src="docs/screenshots/04-keyboard.jpg" width="200" alt="Klavye"></td>
+    <td><img src="docs/screenshots/05-suggestions.jpg" width="200" alt="Öneri çubuğu"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/06-accents.jpg" width="200" alt="Aksan alternatifleri"></td>
+    <td><img src="docs/screenshots/07-glide.jpg" width="200" alt="Kaydırmalı yazma"></td>
+    <td><img src="docs/screenshots/08-symbols.jpg" width="200" alt="Sembol katmanı"></td>
+    <td><img src="docs/screenshots/09-functions.jpg" width="200" alt="FN katmanı"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/10-keyboard-settings.jpg" width="200" alt="Klavye ayarları"></td>
+    <td><img src="docs/screenshots/11-clipboard.jpg" width="200" alt="Pano geçmişi"></td>
+    <td><img src="docs/screenshots/12-commands.jpg" width="200" alt="Komutlar"></td>
+    <td><img src="docs/screenshots/13-emoji.jpg" width="200" alt="Emoji paneli"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/14-voice.jpg" width="200" alt="Sesle yazma"></td>
+    <td><img src="docs/screenshots/15-onehand.jpg" width="200" alt="Tek el modu"></td>
+    <td><img src="docs/screenshots/16-paper.jpg" width="200" alt="Paper teması"></td>
+  </tr>
+</table>
+
 <p align="center">
-  <img src="docs/screenshots/01-home.png" width="200" alt="Kurulum ekranı">
-  <img src="docs/screenshots/02-keyboard.png" width="200" alt="Klavye">
-  <img src="docs/screenshots/03-themes.png" width="200" alt="Temalar">
-  <img src="docs/screenshots/05-function-row.png" width="200" alt="FN katmanı">
+  🎬 <a href="docs/hk_demo.mp4">Demo videosu</a> — klavyenin cihazdaki hâli
 </p>
 
 ## Özellikler
