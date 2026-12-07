@@ -1,0 +1,29 @@
+# Gradle / build output
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+.DS_Store
+Thumbs.db
+
+# Signing & secrets
+*.jks
+*.keystore
+keystore.properties
+secrets.properties
+
+# Local scratch: design references, screenshots, UI dumps, build logs
+ref/
+*.log
+*.hprof
