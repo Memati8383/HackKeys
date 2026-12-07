@@ -136,6 +136,26 @@ class Prefs(ctx: Context) {
 
     fun palette(): Palette = Themes.withAccent(Themes.byId(theme), accent)
 
+    /** Raw preference map with original types, for the JSON backup. */
+    fun snapshot(): Map<String, Any> {
+        val out = HashMap<String, Any>()
+        for ((k, v) in p.all) if (v != null) out[k] = v
+        return out
+    }
+
+    /** Replaces every stored preference with [values]; types come from the JSON tags. */
+    fun restore(values: Map<String, Any>) {
+        val e = p.edit().clear()
+        for ((k, v) in values) when (v) {
+            is Boolean -> e.putBoolean(k, v)
+            is Int -> e.putInt(k, v)
+            is Long -> e.putLong(k, v)
+            is Float -> e.putFloat(k, v)
+            is String -> e.putString(k, v)
+        }
+        e.apply()
+    }
+
     /** Palette for the setup app; never leaks into the keyboard surface. */
     fun appPalette(): Palette {
         val base = palette()
@@ -149,6 +169,11 @@ class Prefs(ctx: Context) {
     }
 
     fun isTurkishLayout() = layout == "trq"
+
+    /** Factory reset: drops every stored preference (theme, language, toggles…). */
+    fun reset() {
+        p.edit().clear().apply()
+    }
 
     private fun edit(block: android.content.SharedPreferences.Editor.() -> Unit) {
         p.edit().apply(block).apply()

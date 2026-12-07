@@ -41,6 +41,21 @@ class SnippetStore(ctx: Context) {
         save()
     }
 
+    /** Used by the JSON backup restore; drops the defaults for exactly what was saved. */
+    fun replaceAll(rows: Map<String, String>) {
+        items.clear()
+        items.putAll(rows.filter { it.key.isNotBlank() && it.value.isNotEmpty() })
+        save()
+    }
+
+    /** Restores the shipped defaults for the reset action. */
+    fun reset() {
+        sp.edit().clear().apply()
+        items.clear()
+        for (s in Data.defaultSnippets) parseInto(s)
+        save()
+    }
+
     private fun save() {
         sp.edit().putString(
             "items",

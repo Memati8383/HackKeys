@@ -8,6 +8,15 @@ import android.content.Context
  */
 class TextEngine(ctx: Context, private val prefs: Prefs) {
 
+    companion object {
+        private var shared: TextEngine? = null
+
+        /** One engine per process: the IME and the setup app share learned words. */
+        @Synchronized
+        fun get(ctx: Context, prefs: Prefs): TextEngine =
+            shared ?: TextEngine(ctx.applicationContext, prefs).also { shared = it }
+    }
+
     private val words = HashMap<String, Int>(4096)
     private val bigrams = HashMap<String, Int>(2048)
     private val userWords = HashMap<String, Int>()

@@ -125,7 +125,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         super.onCreate()
         prefs = Prefs(this)
         pal = prefs.palette()
-        engine = TextEngine(this, prefs)
+        engine = TextEngine.get(this, prefs)
         clips = ClipboardStore(this, prefs)
         snippets = SnippetStore(this)
         cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

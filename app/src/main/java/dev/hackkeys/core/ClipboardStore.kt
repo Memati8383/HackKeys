@@ -46,6 +46,15 @@ class ClipboardStore(ctx: Context, private val prefs: Prefs) {
         save()
     }
 
+    /** Used by the JSON backup restore. */
+    fun restore(newItems: List<String>, newPins: List<String>) {
+        items.clear()
+        pins.clear()
+        pins.addAll(newPins.filter { it.isNotBlank() })
+        items.addAll(newItems.filter { it.isNotBlank() && it !in pins })
+        save()
+    }
+
     private fun save() {
         sp.edit()
             .putString("items", items.joinToString("\u0001"))

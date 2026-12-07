@@ -83,8 +83,13 @@ class FlagView(context: Context, private val country: String) : View(context) {
     }
 }
 
-/** Sun / moon for the app-only light-dark switch. */
-class ModeIconView(context: Context, private val sun: Boolean, private val tint: Int) : View(context) {
+/** Sun / moon / auto for the app-only light-dark switch. */
+class ModeIconView(
+    context: Context,
+    private val sun: Boolean,
+    private val tint: Int,
+    private val auto: Boolean = false,
+) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -94,6 +99,18 @@ class ModeIconView(context: Context, private val sun: Boolean, private val tint:
         val cy = height / 2f
         val r = minOf(width, height) * 0.26f
         paint.color = tint
+        if (auto) {
+            // Half-filled ring: "follow the system".
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = r * 0.22f
+            canvas.drawCircle(cx, cy, r * 0.95f, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawArc(
+                cx - r * 0.86f, cy - r * 0.86f, cx + r * 0.86f, cy + r * 0.86f,
+                -90f, 180f, true, paint,
+            )
+            return
+        }
         if (sun) {
             paint.style = Paint.Style.FILL
             canvas.drawCircle(cx, cy, r * 0.58f, paint)
