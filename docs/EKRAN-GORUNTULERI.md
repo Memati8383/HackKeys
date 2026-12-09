@@ -19,21 +19,21 @@ Tüm görseller gerçek bir Android cihazdan alınmıştır. Tam ekran görünt�
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="screenshots/01-home.jpg" width="300" alt="Dene sekmesi" />
-      <br /><b>01 · Dene</b><br />
-      <sub>Canlı deneme alanı, klavye durumu ve gizlilik kartı.</sub>
+      <img src="screenshots/01-home.jpg" width="300" alt="Kur sekmesi" />
+      <br /><b>01 · Kur</b><br />
+      <sub>İki zorunlu adım, ilerleme halkası ve canlı deneme alanı.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="screenshots/02-themes.jpg" width="300" alt="Tema seçimi" />
+      <img src="screenshots/02-themes.jpg" width="300" alt="Görünüm sekmesi" />
       <br /><b>02 · Görünüm</b><br />
-      <sub>8 palet ve vurgu rengi; seçim anında klavyeye yansır.</sub>
+      <sub>Canlı önizleme, 8 palet, vurgu rengi ve tuş yüksekliği cetveli.</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
       <img src="screenshots/03-settings.jpg" width="300" alt="Ayarlar sekmesi" />
       <br /><b>03 · Ayarlar</b><br />
-      <sub>Düzen, öneri, ses/titreşim, tek el, dil ve yedekleme.</sub>
+      <sub>Yazma ve geri bildirim anahtarları, veri araçları, gizlilik ve sıfırlama.</sub>
     </td>
     <td align="center">
       <img src="screenshots/04-keyboard.jpg" width="300" alt="Harf katmanı" />

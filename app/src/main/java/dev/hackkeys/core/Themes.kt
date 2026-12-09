@@ -89,6 +89,28 @@ object Themes {
         ),
     )
 
+    /**
+     * Setup-app skins. These are intentionally separate from [all]: the keyboard
+     * keeps its own themes, while the companion app has one editorial identity
+     * that works in paper (light) and ink (dark).
+     */
+    val appPaper = Palette(
+        "app_paper", "Paper",
+        bg = 0xFFF2F0E9.toInt(), surface = 0xFFFBF9F3.toInt(), raised = 0xFFEAE7DC.toInt(),
+        line = 0xFFD9D4C6.toInt(), text = 0xFF13151A.toInt(), muted = 0xFF6B6E67.toInt(),
+        accent = 0xFF2547F0.toInt(), onAccent = 0xFFFFFFFF.toInt(),
+        key = 0xFFFBF9F3.toInt(), keyPressed = 0xFFEAE7DC.toInt(), keyFn = 0xFFF2F0E9.toInt(),
+        light = true,
+    )
+
+    val appInk = Palette(
+        "app_ink", "Ink",
+        bg = 0xFF090A0C.toInt(), surface = 0xFF111318.toInt(), raised = 0xFF191C22.toInt(),
+        line = 0xFF2A2E37.toInt(), text = 0xFFF2EFE7.toInt(), muted = 0xFF8D929C.toInt(),
+        accent = 0xFF7D96FF.toInt(), onAccent = 0xFF07102E.toInt(),
+        key = 0xFF111318.toInt(), keyPressed = 0xFF191C22.toInt(), keyFn = 0xFF0C0E12.toInt(),
+    )
+
     fun byId(id: String?): Palette = all.firstOrNull { it.id == id } ?: all[0]
 
     fun withAccent(base: Palette, hex: String?): Palette {

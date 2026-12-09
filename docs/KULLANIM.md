@@ -5,18 +5,20 @@ anlatır. Kurulum için [Kurulum](KURULUM.md) belgesine bakın.
 
 ## Kurulum uygulaması
 
-Uygulama üç sekmeden oluşur:
+Uygulama üç sekmeli tek bir ekrandan oluşur; sol çekmece yoktur. Alt dock'taki
+sekmeler arasında geçiş yapılır:
 
 | Sekme | İçerik |
 | --- | --- |
-| **DENE** | Canlı deneme alanı ve kısayol ipuçları |
-| **GÖRÜNÜM** | 8 tema, 8 vurgu seçeneği, tuş yüksekliği |
-| **AYARLAR** | Klavye durumu, düzen, öneri/düzeltme, pano geçmişi, ses/titreşim, gizlilik kartı |
+| **KUR** | Kurulum durumu, adımlar, canlı deneme alanı, araçlar (pano, kısayollar, yedek) ve jest ipuçları |
+| **GÖRÜNÜM** | Canlı klavye önizlemesi, düzen, 8 tema, 8 vurgu, tuş yüksekliği cetveli |
+| **AYARLAR** | Klavye durumu, yazma ve geri bildirim anahtarları, veri (pano, kısayollar, yedek, öğrenilenler), gizlilik, hakkında, sıfırlama |
 
-Sol üstteki menü (**çekmece**) sekmelerin yanı sıra kısayollar, pano, yedekleme,
-hakkında ve sistem klavye ayarlarına hızlı erişim verir. Sağ üstteki dil düğmesi
+Pano, kısayollar ve yedekleme **KUR → ARAÇLAR** karolarından ya da
+**AYARLAR → VERİ** satırlarından açılır. Sağ üstteki dil düğmesi
 (TR/EN) ve güneş/ay düğmesi yalnızca **kurulum uygulamasının** arayüzünü
-değiştirir; klavyenin kendi teması ve düzeni ayrı ayarlardır.
+değiştirir (tema düğmesi otomatik → açık → koyu sırasıyla döner); klavyenin
+kendi teması ve düzeni ayrı ayarlardır.
 
 ## Klavye haritası
 
@@ -88,7 +90,8 @@ kapalıdır. Parmak izi (trail) ve tuş önizlemesi ayarlardan kapatılabilir.
   kaydırarak yazma kapatılır; yazdıklarınız sözlüğe eklenmez.
 - **Kısayollar (snippet)**: `gm`, `tsk`, `brb`, `yol`, `sig`, `todo`, `code`,
   `mail` yazıp boşluğa basınca genişler. Büyük/küçük harf duyarsızdır.
-  Çekmecedeki **Kısayollar** ekranından ekleyebilir, arayabilir ve silebilirsin.
+  **KUR → ARAÇLAR → Kısayollar** (veya **AYARLAR → VERİ → Kısayollar**)
+  ekranından ekleyebilir, arayabilir ve silebilirsin.
 
 ## Paneller
 
@@ -147,7 +150,7 @@ kalıcıdır ve klavye içi **Sistem → Tek el** ile de değiştirilir.
 
 ## Yedekleme ve geri yükleme
 
-Çekmece → **Yedekle / geri yükle**:
+**AYARLAR → VERİ → Yedekle / geri yükle** (veya **KUR → ARAÇLAR → Yedek**):
 
 - **Yedek al (JSON)**: ayarlar, kısayollar ve pano (sabitler dahil) tek bir JSON
   dosyasına yazılır. Dosya senin seçtiğin yerdedir.

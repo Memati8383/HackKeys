@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HackKeys · İkon Seti</title>
+<style>
+  :root {
+    --paper: #f2f0e9;
+    --card: #fbf9f3;
+    --line: #d9d4c6;
+    --ink: #13151a;
+    --muted: #6b6e67;
+    --blue: #2547f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 48px clamp(20px, 6vw, 96px) 72px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(32px, 5vw, 52px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .sub { margin: 0 0 40px; color: var(--muted); max-width: 62ch; line-height: 1.6; }
+  .spec {
+    display: inline-flex; gap: 22px; flex-wrap: wrap;
+    padding: 12px 18px; margin-bottom: 44px;
+    border: 1px solid var(--line); border-radius: 12px;
+    font: 600 11px/1 ui-monospace, Consolas, monospace;
+    letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+  }
+  .spec b { color: var(--blue); font-weight: 700; }
+  section { margin-bottom: 44px; }
+  .label {
+    margin: 0 0 16px;
+    font: 600 10px/1 ui-monospace, Consolas, monospace;
+    letter-spacing: .18em; text-transform: uppercase; color: var(--muted);
+  }
+  .panel {
+    border-radius: 22px; padding: 22px;
+    border: 1px solid var(--line);
+    background: var(--card);
+  }
+  .panel.dark { background: #090a0c; border-color: #2a2e37; }
+  .grid {
+    display: grid; gap: 6px;
+    grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+  }
+  .cell {
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding: 18px 8px 14px;
+    border-radius: 14px;
+  }
+  .sizes { display: flex; align-items: center; justify-content: center; gap: 14px; height: 58px; }
+  .ico {
+    display: block;
+    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+    -webkit-mask-position: center; mask-position: center;
+    -webkit-mask-size: contain; mask-size: contain;
+  }
+  .n { font: 500 10px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .04em; color: var(--muted); }
+  .dark .cell:hover { background: #111318; }
+  .panel:not(.dark) .cell:hover { background: #f2f0e9; }
+  .dark .n { color: #8d929c; }
+  .swatch-note { color: var(--muted); font-size: 12px; margin-top: 14px; }
+</style>
+</head>
+<body>
+  <h1>HackKeys ikon seti</h1>
+  <p class="sub">Tek bir geometri ailesi: 24 birim ızgara, 2 birim yuvarlatılmış uçlu çizgi, 1,5 birim güvenli alan. Her ikon tek renk çizilir ve çalışma anında palete göre renklendirilir.</p>
+  <div class="spec"><span><b>24</b> ikon</span><span><b>24×24</b> grid</span><span><b>2</b> stroke</span><span>round caps</span><span>currentColor</span></div>
+
+  <section>
+    <p class="label">Açık · Paper</p>
+    <div class="panel">
+      <div class="grid" id="light"></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="label">Koyu · Ink</p>
+    <div class="panel dark">
+      <div class="grid" id="dark"></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="label">Vurgu · Accent</p>
+    <div class="panel dark accent" style="border-color:#7d96ff">
+      <div class="grid" id="accent" style="--filter:0"></div>
+      <p class="swatch-note">Vurgu rengi uygulandığında ikonlar <code>setTint()</code> ile aynı çizimi korur.</p>
+    </div>
+  </section>
+
+  <script>
+    const icons = [
+      ["keyboard","keyboard"],["look","look"],["sliders","sliders"],["clipboard","clipboard"],
+      ["code","code"],["archive","archive"],["shield","shield"],["trash","trash"],
+      ["info","info"],["check","check"],["plus","plus"],["minus","minus"],
+      ["mic","mic"],["chevron","chevron"],["close","close"],["arrow","arrow"],
+      ["download","download"],["upload","upload"],["lock","lock"],["globe","globe"],
+      ["terminal","terminal"],["file","file"],["spark","spark"],["logo","logo"]
+    ];
+    const paint = (host, tint) => {
+      host.innerHTML = icons.map(([file, name]) => `
+        <div class="cell">
+          <div class="sizes">
+            ${[16, 24, 40].map(size => `<span class="ico" style="width:${size}px;height:${size}px;background:${tint};-webkit-mask-image:url('${file}.svg');mask-image:url('${file}.svg')"></span>`).join("")}
+          </div>
+          <span class="n">${name}</span>
+        </div>`).join("");
+    };
+    paint(document.getElementById("light"), "#13151a");
+    paint(document.getElementById("dark"), "#f2efe7");
+    paint(document.getElementById("accent"), "#7d96ff");
+  </script>
+</body>
+</html>

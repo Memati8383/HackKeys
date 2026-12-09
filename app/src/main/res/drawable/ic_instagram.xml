@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom HackKeys line icon: camera outline drawn on the app's 24-unit grid. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M9,3.5 H15 A5.5,5.5 0 0 1 20.5,9 V15 A5.5,5.5 0 0 1 15,20.5 H9 A5.5,5.5 0 0 1 3.5,15 V9 A5.5,5.5 0 0 1 9,3.5 Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12,8.4 a3.6,3.6 0 1 0 0,7.2 a3.6,3.6 0 1 0 0,-7.2 Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M17.2,6.2 a1.15,1.15 0 1 0 0,2.3 a1.15,1.15 0 1 0 0,-2.3 Z" />
+</vector>

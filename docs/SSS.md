@@ -77,7 +77,7 @@ Kasıtlı olarak temkinlidir: 3+ harf, aynı ilk harf, 1 düzenleme mesafesi
 
 **Kısayolum neden genişlemiyor?**
 Tetikleyici tek kelime olmalı ve boşluk/enter ile bitmelidir. Büyük/küçük harf
-duyarsızdır. Çekmece → **Kısayollar** ekranından kontrol edin.
+duyarsızdır. **AYARLAR → VERİ → Kısayollar** ekranından kontrol edin.
 
 **Glide (kaydırarak yazma) çalışmıyor.**
 Yalnızca harf katmanında açıktır; terminal ve sayısal alanlarda kapalıdır.

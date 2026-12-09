@@ -1,18 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  HackKeys launcher mark: a keycap carrying the terminal caret. Drawn inside the
+  adaptive-icon safe zone (centred, 66dp diameter) so it survives every mask.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M40,36 L54,54 L40,72"
+        android:pathData="M41,35 H67 A10,10 0 0 1 77,45 V63 A10,10 0 0 1 67,73 H41 A10,10 0 0 1 31,63 V45 A10,10 0 0 1 41,35 Z"
         android:strokeColor="#C8FF5E"
-        android:strokeWidth="6.5"
+        android:strokeWidth="4.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M60,72 L74,72"
+        android:pathData="M43,45 L52,54 L43,63"
         android:strokeColor="#C8FF5E"
-        android:strokeWidth="6.5"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M58,63 L68,63"
+        android:strokeColor="#C8FF5E"
+        android:strokeWidth="5"
         android:strokeLineCap="round" />
 </vector>

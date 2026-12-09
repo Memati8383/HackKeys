@@ -105,7 +105,7 @@ HackKeys'in kendisi ses kaydetmez ve saklamaz.
 
 ## JSON yedeği
 
-Çekmece → **Yedekle / geri yükle** ile oluşturulan dosya:
+**AYARLAR → VERİ → Yedekle / geri yükle** ile oluşturulan dosya:
 
 - `prefs` (ayarlar), `snippets` (kısayollar) ve `clipboard` (pano + sabitler)
   bölümlerini içerir.

@@ -63,14 +63,15 @@ seçicisini açabilirsiniz.
 
 ## 3. İlk açılış
 
-Uygulamayı açınca **Dene** sekmesi gelir:
+Uygulamayı açınca **KUR** sekmesi gelir:
 
-1. **DENEME ALANI**'na dokunun; HackKeys açılır.
-2. **01 / KURULUM** kartı üç adımı ve `n/3 tamam` sayacını gösterir:
+1. Üstteki **kurulum durumu** kartı ilerlemeyi halka olarak gösterir (`1/2`,
+   `2/2`); düğmesi sıradaki adımı açar: etkinleştir → seç → deneme alanı.
+2. **ADIMLAR** kartı iki zorunlu adımı ve isteğe bağlı mikrofon iznini listeler:
    klavyeyi etkinleştir, HackKeys'i seç, mikrofon izni (isteğe bağlı).
    Her adımın düğmesi doğru sistem ekranını açar.
-3. Sol üstteki menüden açılan çekmecede de canlı durum satırı vardır:
-   "Klavye etkin ve seçili" / "Klavye etkin değil" / "Klavye seçili değil".
+3. **DENEME ALANI**'na dokunun; HackKeys açılır. Sağ üstteki durum satırı
+   **HAZIR** ya da **KURULUM** yazar.
 4. Mikrofon izni **isteğe bağlıdır**. Vermeden de yazma, öneri, pano, komut ve
    emoji panelleri çalışır.
 
@@ -80,7 +81,7 @@ Sesle yazma için **RECORD_AUDIO** izni gerekir. İzin vermek için:
 
 - Klavye araç çubuğundan **Ses** panelini açın ve **DİNLE**'ye basın; uygulama
   izin isteğini gösterir, veya
-- **Dene** sekmesindeki **01 / KURULUM** kartının 3. adımındaki **İZİN**
+- **KUR** sekmesindeki **ADIMLAR** kartının 3. adımındaki **İZİN**
   düğmesine dokunun.
 
 Ses tanıma, cihazdaki sistem motorunu kullanır. Ayrıntılar ve gizlilik notları

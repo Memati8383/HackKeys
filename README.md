@@ -50,15 +50,15 @@ Debug APK yaklaşık **1 MB**, R8 ile küçültülmüş release APK yaklaşık *
 | **Emoji** | 6 grup, 200'den fazla emoji |
 | **Ses** | Sistem tanıyıcısı, TR / EN-US / EN-GB, canlı dalga formu |
 | **Görünüm** | 8 tema, 8 vurgu seçeneği, tuş yüksekliği/aralığı/köşe/yazı ölçeği |
-| **Kurulum** | 3 sekmeli uygulama (Dene · Görünüm · Ayarlar), çekmece, JSON yedek/geri yükleme |
+| **Kurulum** | 3 sekmeli uygulama (Kur · Görünüm · Ayarlar), çekmecesiz tek ekran, JSON yedek/geri yükleme |
 | **Erişilebilirlik** | TalkBack için sanal tuş düğümleri ve parmakla keşif desteği |
 
 ## Ekran görüntüleri
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/01-home.jpg" width="260" alt="Dene sekmesi" /><br/><sub>Dene: canlı klavye alanı</sub></td>
-    <td align="center"><img src="docs/screenshots/02-themes.jpg" width="260" alt="Temalar" /><br/><sub>Görünüm: 8 tema</sub></td>
+    <td align="center"><img src="docs/screenshots/01-home.jpg" width="260" alt="Kur sekmesi" /><br/><sub>Kur: adımlar ve deneme alanı</sub></td>
+    <td align="center"><img src="docs/screenshots/02-themes.jpg" width="260" alt="Görünüm sekmesi" /><br/><sub>Görünüm: canlı önizleme ve 8 tema</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/04-keyboard.jpg" width="260" alt="Klavye" /><br/><sub>Harf katmanı</sub></td>
@@ -98,7 +98,7 @@ Windows'ta `./gradlew` yerine `gradlew.bat` kullanın.
 1. **Ayarlar → Sistem → Diller ve giriş → Sanal klavye → Klavyeleri yönet**
    yolundan **HackKeys**'i etkinleştir.
 2. Aynı menüde **Varsayılan klavye → HackKeys** seç.
-3. Uygulamadaki **Dene** sekmesinde alana dokunup yazmaya başla.
+3. Uygulamadaki **KUR** sekmesinde **DENEME ALANI**'na dokunup yazmaya başla.
 4. Sesle yazma isteğe bağlıdır; izin vermeden de tüm klavye özellikleri çalışır.
 
 Ayrıntılı adımlar: **[Kurulum](docs/KURULUM.md)**.

@@ -1,6 +1,7 @@
 package dev.hackkeys.core
 
 import android.content.Context
+import android.content.res.Configuration
 
 /**
  * Single source of truth for every persisted setting. The keyboard service and the
@@ -8,7 +9,8 @@ import android.content.Context
  */
 class Prefs(ctx: Context) {
 
-    private val p = ctx.applicationContext.getSharedPreferences("hackkeys_v5", Context.MODE_PRIVATE)
+    private val appContext = ctx.applicationContext
+    private val p = appContext.getSharedPreferences("hackkeys_v5", Context.MODE_PRIVATE)
 
     var theme: String
         get() = p.getString("theme", "graphite") ?: "graphite"
@@ -132,8 +134,8 @@ class Prefs(ctx: Context) {
         set(v) = edit { putString("voice_lang", v) }
 
     /**
-     * Light/dark mode for the setup app only: "auto" follows the keyboard theme,
-     * "light"/"dark" pin it. The keyboard keeps using [palette].
+     * Light/dark mode for the setup app only: "auto" follows the system night
+     * mode, "light"/"dark" pin it. The keyboard keeps using [palette].
      */
     var appMode: String
         get() = p.getString("app_mode", "auto") ?: "auto"
@@ -161,16 +163,22 @@ class Prefs(ctx: Context) {
         e.apply()
     }
 
-    /** Palette for the setup app; never leaks into the keyboard surface. */
+    /**
+     * Palette for the setup app; never leaks into the keyboard surface.
+     *
+     * The companion app has its own paper/ink identity, independent of the
+     * keyboard theme. "auto" follows the system night mode, which is what people
+     * expect from an app-level appearance setting.
+     */
     fun appPalette(): Palette {
-        val base = palette()
-        val light = when (appMode) {
-            "light" -> true
-            "dark" -> false
-            else -> base.light
+        val systemDark = (appContext.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = when (appMode) {
+            "light" -> false
+            "dark" -> true
+            else -> systemDark
         }
-        if (light == base.light) return base
-        return Themes.withAccent(Themes.byId(if (light) "paper" else "graphite"), accent)
+        return if (dark) Themes.appInk else Themes.appPaper
     }
 
     fun isTurkishLayout() = layout == "trq"

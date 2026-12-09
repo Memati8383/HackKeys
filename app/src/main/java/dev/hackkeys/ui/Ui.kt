@@ -21,6 +21,32 @@ fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
 val MONO: Typeface = Typeface.MONOSPACE
 val SANS: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
 val SANS_MED: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+val SERIF: Typeface = Typeface.create("serif", Typeface.NORMAL)
+val SERIF_BOLD: Typeface = Typeface.create("serif", Typeface.BOLD)
+val SANS_BLACK: Typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+
+/** Editorial display type used for page and card titles in the setup app. */
+fun Context.display(
+    text: CharSequence,
+    size: Float,
+    color: Int,
+    bold: Boolean = false,
+    gravity: Int = Gravity.START or Gravity.TOP,
+): TextView = TextView(this).apply {
+    this.text = text
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+    setTextColor(color)
+    typeface = if (bold) SERIF_BOLD else SERIF
+    this.gravity = gravity
+    includeFontPadding = false
+    setLineSpacing(dpf(1f), 1f)
+}
+
+/** Wide-tracked mono caption used as a small structural label. */
+fun Context.micro(text: CharSequence, color: Int, size: Float = 9f): TextView =
+    tv(text, size, color, mono = true, bold = true, gravity = Gravity.CENTER_VERTICAL).apply {
+        letterSpacing = 0.14f
+    }
 
 fun Context.tv(
     text: CharSequence,
