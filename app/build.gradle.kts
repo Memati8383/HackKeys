@@ -22,8 +22,8 @@ android {
         applicationId = "dev.hackkeys"
         minSdk = 26
         targetSdk = 35
-        versionCode = 500
-        versionName = "5.0.0"
+        versionCode = 520
+        versionName = "5.2.0"
     }
 
     signingConfigs {
