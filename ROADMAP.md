@@ -1,85 +1,103 @@
-# HackKeys · Yayın Yol Haritası (v5.1)
+# HackKeys · Yayın Yol Haritası (v5.2)
 
 Bu belge, HackKeys'i halka açık bir "hacker klavyesi" olarak yayınlamadan önce
 kapatılması gereken tüm işleri uçtan uca listeler. Her madde uygulanıp
-doğrulandıkça işaretlenir.
+doğrulandıkça işaretlenir. Faz 0–7 tamamlandı; Faz 8 mağaza sürecidir;
+Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 
 ## İlkeler
 
-- **Sıfır üçüncü parti bağımlılık** korunur (test bağımlılığı APK'ya girmez).
-- **Ağ izni yok** politikası korunur.
+- **Sıfır üçüncü parti çalışma zamanı bağımlılığı** korunur; yalnızca
+  `testImplementation("junit:junit:4.13.2")` vardır ve APK'ya girmez.
+- **Ağ izni yok** politikası korunur; `INTERNET` eklenmez.
+- `android.useAndroidX=false` korunur; AndroidX bileşeni kullanılmaz.
 - Değişiklikler mevcut mimariye (Layouts → KeyCanvas → HackIme → TextEngine)
   uygun, küçük ve geri alınabilir olur.
 - README, docs ve ekran görüntüleri dışarıda üretildiği için commit edilmez;
-  kod/manifest/test dosyaları commit edilir.
+  kod/manifest/test/CI dosyaları commit edilir.
+- Commit mesajları Türkçe ve tek konu odaklıdır.
 
-## Faz 0 · Güvenlik ağı
+## Durum tablosu
+
+| Faz | Konu | Öncelik | Durum |
+|-----|------|---------|-------|
+| 0 | Güvenlik ağı | — | Tamam |
+| 1 | Gizlilik ve güvenlik | P0 | Tamam |
+| 2 | Giriş doğruluğu | P1 | Tamam |
+| 3 | Erişilebilirlik temeli | P1 | Tamam |
+| 4 | Yerelleştirme temeli | P2 | Tamam |
+| 5 | Dokümantasyon ve repo | P2 | Tamam |
+| 6 | Test ve CI | P1 | Tamam |
+| 7 | Derleme, cihaz testi, teslim | P0 | Tamam |
+| 8 | Mağaza / yayın (manuel) | P1 | Bekliyor |
+| 9 | Parola alanı izolasyonu | P0 | Tamam |
+| 10 | Erişilebilirlik derinleştirme | P1 | Tamam |
+| 11 | Yerelleştirme tutarlılığı | P2 | Tamam |
+| 12 | Görsel cila | P2 | Tamam |
+| 13 | UX iyileştirmeleri | P2 | Tamam |
+| 14 | Yayın hazırlığı (R8/imza/CI) | P1 | Tamam |
+| 15 | Doğrulama ve teslim | P0 | Tamam |
+
+---
+
+## Faz 0 · Güvenlik ağı (tamamlandı)
 
 - [x] Mevcut `git status` ve derleme durumunu doğrula.
 - [x] Değişiklik öncesi temiz bir `assembleDebug` al.
 - [x] Dış dosyaları (README, docs, ekran görüntüleri) commit dışında tut.
 
-## Faz 1 · Gizlilik ve güvenlik (P0)
+## Faz 1 · Gizlilik ve güvenlik (P0, tamamlandı)
 
-- [x] `allowBackup=false`; `fullBackupContent="false"` ve
+- [x] `allowBackup=false`, `fullBackupContent="false"` ve
       `dataExtractionRules` ile bulut yedeği ve cihaz transferi kapatıldı.
-- [x] `usesCleartextTraffic=false` (savunma katmanı).
-- [x] Ses tanımaya `EXTRA_PREFER_OFFLINE=true` eklendi.
-- [x] Ses paneli açılışında otomatik dinleme kaldırıldı; yalnızca DİNLE ile başlar.
-- [x] Ses tanımanın sistem motorunu (ve olası bulutu) kullanabileceği UI'da yazıyor.
-- [x] Pano geçmişi anahtarı (`clipHistory`) eklendi; parola alanlarında kayıt yok.
-- [x] Pano panelinde geçmiş kapalıyken bilgilendirme gösteriliyor.
-- [x] `LICENSE` (MIT) dosyası repoya eklendi.
+- [x] `usesCleartextTraffic=false`.
+- [x] Ses tanımaya `EXTRA_PREFER_OFFLINE=true`; otomatik dinleme yok.
+- [x] Sesin sistem motorunu (ve olası bulutu) kullanabileceği arayüzde yazıyor.
+- [x] Pano geçmişi anahtarı; parola alanlarında ve `IS_SENSITIVE` içerikte kayıt yok.
+- [x] Pano panelinde geçmiş kapalıyken bilgilendirme.
+- [x] `LICENSE` (MIT).
 
-## Faz 2 · Giriş doğruluğu (P1)
+## Faz 2 · Giriş doğruluğu (P1, tamamlandı)
 
-- [x] `onUpdateSelection` ile composing durumu imleçle senkronize edildi.
-- [x] Backspace ve kelime silmede metin seçimini destekliyor.
-- [x] Pano ve kısayol depoları `onStartInputView` anında yenileniyor (`reload`).
-- [x] Öneri sonrası boşluk/çift boşluk davranışı düzeltildi.
-- [x] Türkçe özel harflere (`ğ ü ö ş ç`) uzun basış alternatifleri eklendi.
-- [x] Terminal algılama bilinen terminal/SSH paketleriyle genişletildi.
-- [x] Sürüm bilgisi `BuildConfig.VERSION_NAME`'den okunuyor.
+- [x] `onUpdateSelection` ile composing/imleç senkronizasyonu.
+- [x] Backspace ve kelime silmede metin seçimi desteği.
+- [x] Pano/kısayol depolarının `onStartInputView` anında yenilenmesi.
+- [x] Öneri sonrası boşluk ve çift boşluk davranışı.
+- [x] Türkçe özel harflere uzun basış alternatifleri.
+- [x] Terminal paket listesi ve `BuildConfig.VERSION_NAME`.
 
-## Faz 3 · Erişilebilirlik
+## Faz 3 · Erişilebilirlik temeli (P1, tamamlandı)
 
 - [x] `KeyCanvas` için `AccessibilityNodeProvider` ile sanal tuş düğümleri.
-- [x] TalkBack explore-by-touch (`dispatchHoverEvent`) desteği.
-- [x] Tuş tıklama/uzun tıklama/odak aksiyonları (`performAction`).
+- [x] TalkBack explore-by-touch (`dispatchHoverEvent`).
+- [x] Tıklama/uzun tıklama/odak aksiyonları (`performAction`).
 - [x] Satır/katman değişiminde erişilebilirlik içeriği güncelleme.
 
-## Faz 4 · Yerelleştirme tutarlılığı
+## Faz 4 · Yerelleştirme temeli (P2, tamamlandı)
 
-- [x] `HackIme` içine `s(tr, en)` yardımcı fonksiyonu eklendi.
-- [x] Ses paneli metinleri (durum, hata, DİNLE/DUR, not).
-- [x] Klavye içi ayar sekmeleri ve bölüm başlıkları.
-- [x] Pano/komut/emoji panel başlıkları.
+- [x] `HackIme` ve `MainActivity` içine `s(tr, en)` yardımcıları.
+- [x] Ses paneli, klavye içi ayarlar, pano/komut/emoji başlıkları.
 
-## Faz 5 · Dokümantasyon ve repo
+## Faz 5 · Dokümantasyon ve repo (P2, tamamlandı)
 
-- [x] Bu `ROADMAP.md` dosyasını oluştur.
-- [x] README sıfırdan yazıldı: öne çıkanlar, ekran görüntüleri, gizlilik, mimari,
-      dokümantasyon tablosu ve İngilizce hızlı başlangıç.
-- [x] `docs/` sıfırdan yazıldı: README, Kurulum, Kullanım, Gizlilik, Mimari,
-      Geliştirme, SSS ve Ekran Görüntüleri (8 belge).
-- [x] README/docs içindeki bağlantılar ve görsel yolları doğrulandı.
-- [x] `LICENSE` dosyasını doğrula.
-- [x] README/docs, dışarıda üretim kuralı gereği **commit edilmedi**; depoda
-      güncel kopya çalışma ağacında duruyor.
+- [x] README sıfırdan yazıldı.
+- [x] `docs/` altında 8 Türkçe belge.
+- [x] Bağlantılar ve görsel yolları doğrulandı.
+- [x] README/docs, dışarıda üretim kuralı gereği commit edilmedi.
 
-## Faz 6 · Test ve CI
+## Faz 6 · Test ve CI (P1, tamamlandı)
 
-- [x] `Layouts` ve `Keys` için birim testleri eklendi.
-- [x] CI'a `testDebugUnitTest` ve `lintDebug` adımları eklendi.
-- [x] Yerel `testDebugUnitTest` ve `lintDebug` başarılı.
+- [x] `Layouts` ve `Keys` birim testleri (12 test).
+- [x] CI'da `testDebugUnitTest` ve `lintDebug`.
+- [x] Yerel test/lint/derleme başarılı.
 
-## Faz 7 · Derleme, cihaz testi, teslim
+## Faz 7 · Derleme, cihaz testi, teslim (P0, tamamlandı)
 
-- [x] `assembleDebug` derlendi.
-- [x] APK cihaza kuruldu (GQ59BMXW4DAU5LPV), IME seçildi.
-- [x] Duman testi: yazma (`ase`), çift boşluk → nokta (`ask. `), çökme yok.
-- [x] Değişiklikleri Türkçe commit mesajlarıyla commit et.
-- [x] `main` dalına push et ve CI'ı doğrula (iki çalıştırma da başarılı).
+- [x] `assembleDebug`, cihaza kurulum, IME seçimi.
+- [x] Duman testi: yazma, çift boşluk → nokta, çökme yok.
+- [x] Türkçe commit'ler, `main` push, CI başarılı.
+
+---
 
 ## Faz 8 · Mağaza / yayın hazırlığı (manuel)
 
@@ -88,12 +106,140 @@ doğrulandıkça işaretlenir.
 - [ ] Release imzalama anahtarı ve `bundleRelease` derlemesi.
 - [ ] Mağaza metinleri, ekran görüntüleri ve sürüm notları.
 
+> Not: Faz 14 imza **iskeletini** hazırlar; gerçek anahtar ve mağaza
+> yüklemesi bu fazda manuel yapılır.
+
+---
+
+## Faz 9 · Parola alanı izolasyonu (P0)
+
+Amaç: Pano korunuyordu; aynı korumayı yazım motoruna da yaymak.
+
+- [x] `core/InputRules.kt` saf yardımcıyı ekle:
+      `isPasswordType(type)`, `isNumericType(type)`.
+- [x] `isPasswordType` metin, görünür, web ve **sayısal PIN** varyantlarını kapsasın.
+- [x] `HackIme` parola alanında öneri çubuğunu göstermesin.
+- [x] `commitSpace` parola alanında otomatik düzeltme ve kısayol açılımı yapmasın.
+- [x] `commitSpace` / `finalizeWord` / glide parola alanında sözlüğe yazmasın.
+- [x] `IME_FLAG_NO_PERSONALIZED_LEARNING` bayrağına saygı göster.
+- [x] `KeyCanvas.glideEnabled` parola alanında kapansın.
+- [x] `InputRulesTest`: metin/görünür/web parola, sayısal PIN, normal metin,
+      sayı, telefon, tarih kombinasyonları.
+- [x] **Kabul:** parola alanında öneri/otomatik düzeltme/öğrenme/glide yok;
+      testler yeşil; mevcut 12 test bozulmuyor.
+
+## Faz 10 · Erişilebilirlik derinleştirme (P1)
+
+Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru okuması.
+
+- [x] `HkSwitch`: `android.widget.Switch` rolü, `isCheckable`, `isChecked`,
+      etiket (`contentDescription`) ve durum değişiminde erişilebilirlik olayı.
+- [x] `HkSwitch` kullanan tüm satırlarda (`MainActivity.toggle`,
+      `HackIme.toggleRow`) etiketi bağla.
+- [x] `MainActivity.segment`: her hücreye `contentDescription` + `isSelected`.
+- [x] Dil seçici: "Türkçe" / "English"; tema seçici: "Açık/Koyu/Otomatik tema".
+- [x] Tema kartlarına "<ad> teması" + seçili durumu.
+- [x] Vurgu renk noktalarına "Varsayılan vurgu" / "Vurgu rengi #..." + seçili.
+- [x] `Ui.kt` içine `View.buttonRole(label)` yardımcısı (Button rolü).
+- [x] Çekmece satırları, adım kartları, pano satırı ve alt sekmelere uygula.
+- [x] Pano "×" düğmesine "Kaldır" etiketi.
+- [x] **Kabul:** TalkBack anahtarları "açık/kapalı" okur; dil/tema seçicileri
+      etiketlidir; tıklanabilir satırlar düğme olarak duyurulur.
+
+## Faz 11 · Yerelleştirme tutarlılığı (P2)
+
+- [x] `HackIme.buildToolbar` araç çubuğu `desc` listesini `s(tr, en)` ile üret.
+- [x] `KeyCanvas`'a `uiLang` alanı ekle; `configureCanvas` beslesin.
+- [x] `KeyCanvas.describeKey` tüm sabit İngilizce metinleri yerelleştir
+      (space/enter/backspace/shift/control/alt/emoji/katman).
+- [x] Sabit metin taraması: `grep` ile kalan TR/EN dışı literal kontrolü.
+- [x] **Kabul:** İngilizce arayüzde Türkçe TalkBack metni kalmaz; Türkçe
+      arayüzde "space/enter" yerine Türkçe okunur.
+
+## Faz 12 · Görsel cila (P2)
+
+- [x] `MiniKeyboardView` tuşlara `palette.line` sınırı çizsin.
+- [x] `Paper` ve `Solar` paletlerinde `line` biraz güçlensin.
+- [x] `KeyCanvas` açık tema sınırını `blend(line, text, 0.10f)` yap.
+- [x] İpucu/footer metinlerinin alfa değerlerini 210–225 aralığına çek.
+- [x] Öneri şeridinde yazılan kelimeyi accent yerine nötr renkte göster.
+- [x] Tek el genişliğini %92 → %86.
+- [x] Komut kategori gliflerini güvenli sembollere çek (Git `⋔`, SSH `⇄`).
+- [x] Komut sekmelerine sağ kenar fade'i ekle (kaydırılabilirlik ipucu).
+- [x] **Kabul:** Paper/Solar önizlemeleri görünür; küçük metin okunur;
+      komut şeridinde devamı olduğu anlaşılır.
+
+## Faz 13 · UX iyileştirmeleri (P2)
+
+- [x] Boşluk tuşu uzun basışı (≈520 ms) TR/EN düzenini değiştirsin.
+- [x] Uzun basışta `onFeedback` ve `rebuild`; `longPressed` boşluk yazımını engeller.
+- [x] KULLANIM/SSS belgelerine boşluk uzun basışını ekle (commit dışı).
+- [x] **Kabul:** Boşluk basılı tutulunca düzen değişir, boşluk yazılmaz,
+      imleç kaydırma ile çakışmaz.
+
+## Faz 14 · Yayın hazırlığı (P1)
+
+- [x] `release` için `isMinifyEnabled=true`, `isShrinkResources=true`.
+- [x] `proguard-rules.pro`: IME servisi ve gerekli özel bileşen keep'leri.
+- [x] `keystore.properties` varsa release imza yapılandırmasını kullan;
+      yoksa imzasız derleme üret (sır commit edilmez).
+- [x] `.gitignore`'a `keystore.properties` ve `*.jks` ekle.
+- [x] CI'a `:app:assembleRelease` adımı ekle.
+- [x] **Kabul:** `assembleRelease` başarılı; imzasız/imzalı APK üretilir;
+      debug akışı etkilenmez.
+
+## Faz 15 · Doğrulama ve teslim (P0)
+
+- [x] `gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`.
+- [x] `gradlew :app:assembleRelease`.
+- [x] Cihaz duman testi: klavye açılışı, yazma, çift boşluk, öneri, pano,
+      komut, emoji, ses paneli, düzen değiştirme.
+- [x] Parola davranışını statik + birim testle doğrula (cihazda parola alanı yok).
+- [x] Türkçe commit'ler; README/docs commit dışında.
+- [x] (Opsiyonel) `main` push + CI doğrulaması.
+- [x] **Kabul:** tüm komutlar yeşil, cihazda çökme yok, commit geçmişi temiz.
+
+---
+
+## Doğrulama matrisi
+
+| Kontrol | Komut / yöntem | Beklenen |
+|---------|----------------|----------|
+| Birim testler | `:app:testDebugUnitTest` | 12 + yeni testler, 0 hata |
+| Lint | `:app:lintDebug` | Yeni hata yok |
+| Debug derleme | `:app:assembleDebug` | Başarılı |
+| Release derleme | `:app:assembleRelease` | Başarılı |
+| İzinler | `aapt dump permissions` | Yalnızca RECORD_AUDIO + VIBRATE |
+| Ağ | manifest taraması | `INTERNET` yok |
+| Yedek | manifest | `allowBackup=false` |
+| Cihaz | `adb install -r` + duman testi | Çökme yok |
+
+## Commit planı
+
+1. `guvenlik: parola alanlarinda oneri, otomatik duzeltme ve ogrenmeyi kapat`
+2. `erisilebilirlik: anahtar, tema ve dil secicilerine TalkBack destegi ekle`
+3. `erisilebilirlik: klavye etiketlerini arayuz diline gore yerellestir`
+4. `gorsel: acik tema kontrastini ve kucuk metinleri iyilestir`
+5. `ux: bosluk uzun basisi ile düzen degistir, tek el genisligini daralt`
+6. `yayin: release kucultme, imza iskeleti ve CI release adimi`
+7. `docs: yol haritasini guncelle`
+
+## Son doğrulama (v5.2)
+
+- `:app:testDebugUnitTest`: **16 test, 0 hata** (`InputRulesTest` dahil).
+- `:app:lintDebug`: yeni hata yok; yalnızca bilinen `OldTargetApi`/`DrawAllocation` uyarıları.
+- `:app:assembleDebug` ve `:app:assembleRelease` başarılı.
+- `app-release-unsigned.apk`: **~0,11 MB** (R8 + kaynak küçültme, önceki ~1 MB).
+- Cihaz duman testi (SDK 36, 1280×2772): IME seçimi, yazma, öneri, paneller,
+  Paper açık tema, boşluk uzun basışıyla QWERTY ↔ Türkçe Q, parola alanı yok.
+- Erişilebilirlik: `uiautomator` çıktısında dil/tema hücreleri, tema kartları,
+  vurgu noktaları ve alt sekmeler etiketli ve seçili durumu bildiriyor.
+
 ## Bilinen sınırlar (bilinçli olarak ertelenenler)
 
 - Pano geçmişi düz `SharedPreferences`'ta; AndroidX olmadığı için
-  `EncryptedSharedPreferences` eklenmedi. Yedekleme kapalı ve parola alanları
-  hariç tutuldu; ileride şifreleme düşünülebilir.
-- Sözlük taraması hâlâ O(n); kelime sayısı çok artarsa trie gerekir.
-- TalkBack için sanal düğüm ağacı ve parmakla keşif var; tam test TalkBack açık
+  `EncryptedSharedPreferences` yok. Yedekleme kapalı, parola alanları hariç.
+- Sözlük taraması O(n); kelime sayısı çok artarsa trie gerekir.
+- TalkBack sanal düğüm ağacı ve parmakla keşif var; tam test TalkBack açık
   cihazda yapılmalı.
-- Release derlemesi küçültülmüyor ve imzalanmıyor; mağaza için ayrı iş.
+- Mağaza adı, gizlilik politikası URL'si ve gerçek imza anahtarı Faz 8'de manuel.
