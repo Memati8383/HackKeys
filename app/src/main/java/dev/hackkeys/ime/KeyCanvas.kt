@@ -7,11 +7,16 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import dev.hackkeys.core.Palette
 import dev.hackkeys.core.Themes
 
@@ -64,6 +69,15 @@ class KeyCanvas @JvmOverloads constructor(
 
     private var rows: List<List<Key>> = emptyList()
     private val cells = ArrayList<Cell>(80)
+    private val accessibility by lazy {
+        getContext().getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    }
+    private val nodeProvider = KeyNodeProvider()
+
+    init {
+        isFocusable = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -132,6 +146,9 @@ class KeyCanvas @JvmOverloads constructor(
         buildCells()
         requestLayout()
         invalidate()
+        if (accessibility?.isEnabled == true) {
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        }
     }
 
     fun refreshLabels() {
@@ -512,6 +529,106 @@ class KeyCanvas @JvmOverloads constructor(
             "ı" -> "I"
             else -> s.uppercase()
         }
+    }
+
+    // ------------------------------------------------------------------ accessibility
+
+    /**
+     * Exposes every painted key as a virtual node. TalkBack can swipe through the
+     * keys, hear their label and activate them, even though the keyboard is a
+     * single Canvas view.
+     */
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodeProvider
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = "android.inputmethodservice.KeyboardView"
+        for (i in cells.indices) info.addChild(this, i + 1)
+    }
+
+    private inner class KeyNodeProvider : AccessibilityNodeProvider() {
+        override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
+            if (virtualViewId == HOST_VIEW_ID) {
+                val info = AccessibilityNodeInfo.obtain(this@KeyCanvas)
+                onInitializeAccessibilityNodeInfo(info)
+                return info
+            }
+            val cell = cells.getOrNull(virtualViewId - 1) ?: return null
+            @Suppress("DEPRECATION")
+            val info = AccessibilityNodeInfo.obtain(this@KeyCanvas, virtualViewId)
+            info.packageName = getContext().packageName
+            info.className = "android.widget.Button"
+            info.contentDescription = describeKey(cell.key)
+            info.isEnabled = true
+            info.isClickable = true
+            info.isFocusable = true
+            info.isSelected = pressed === cell
+            info.setParent(this@KeyCanvas)
+            val local = android.graphics.Rect()
+            cell.rect.round(local)
+            info.setBoundsInParent(local)
+            val screen = android.graphics.Rect(local)
+            val loc = IntArray(2)
+            getLocationOnScreen(loc)
+            screen.offset(loc[0], loc[1])
+            info.setBoundsInScreen(screen)
+            info.addAction(AccessibilityNodeInfo.ACTION_CLICK)
+            info.addAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            info.addAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+            return info
+        }
+
+        override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
+            val cell = cells.getOrNull(virtualViewId - 1) ?: return false
+            return when (action) {
+                AccessibilityNodeInfo.ACTION_CLICK -> {
+                    listener?.onFeedback()
+                    listener?.onKey(cell.key)
+                    sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_CLICKED)
+                    invalidate()
+                    true
+                }
+                AccessibilityNodeInfo.ACTION_LONG_CLICK -> {
+                    listener?.onFeedback()
+                    listener?.onLongPress(cell.key)
+                    sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED)
+                    true
+                }
+                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> {
+                    sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+                    true
+                }
+                AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
+                    sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun sendVirtualEvent(virtualViewId: Int, type: Int) {
+        val cell = cells.getOrNull(virtualViewId - 1) ?: return
+        val event = AccessibilityEvent.obtain(type)
+        event.packageName = getContext().packageName
+        event.className = "android.widget.Button"
+        event.contentDescription = describeKey(cell.key)
+        event.isEnabled = true
+        event.setSource(this, virtualViewId)
+        runCatching { parent?.requestSendAccessibilityEvent(this, event) }
+    }
+
+    private fun describeKey(key: Key): String = when (key.kind) {
+        KeyKind.SPACE -> "space"
+        KeyKind.ENTER -> "enter"
+        KeyKind.BACKSPACE -> "backspace"
+        KeyKind.SHIFT -> "shift"
+        KeyKind.CTRL -> "control"
+        KeyKind.ALT -> "alt"
+        KeyKind.EMOJI -> "emoji"
+        KeyKind.LAYER -> "switch layer ${key.label}"
+        KeyKind.ACTION -> key.label
+        else -> key.label
     }
 
     override fun onDetachedFromWindow() {

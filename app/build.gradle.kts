@@ -39,3 +39,7 @@ android {
         resources.excludes += setOf("META-INF/*.kotlin_module")
     }
 }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}

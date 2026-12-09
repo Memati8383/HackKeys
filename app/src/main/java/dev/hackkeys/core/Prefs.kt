@@ -122,6 +122,11 @@ class Prefs(ctx: Context) {
         get() = p.getInt("clip_cap", 40)
         set(v) = edit { putInt("clip_cap", v.coerceIn(10, 100)) }
 
+    /** Record copied text in the clipboard panel. Password fields are always skipped. */
+    var clipHistory: Boolean
+        get() = p.getBoolean("clip_history", true)
+        set(v) = edit { putBoolean("clip_history", v) }
+
     var voiceLang: String
         get() = p.getString("voice_lang", "tr-TR") ?: "tr-TR"
         set(v) = edit { putString("voice_lang", v) }

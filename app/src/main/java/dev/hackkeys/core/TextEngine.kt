@@ -101,6 +101,7 @@ class TextEngine(ctx: Context, private val prefs: Prefs) {
      * never for code-ish tokens. Returns null when the word should stay as typed.
      */
     fun autocorrect(raw: String): String? {
+        if (!prefs.autocorrect) return null
         val w = raw.lowercase()
         if (w.length < 3 || w.any { !it.isLetter() }) return null
         if (words.containsKey(w)) return null
@@ -203,8 +204,13 @@ class TextEngine(ctx: Context, private val prefs: Prefs) {
     fun clearLearned() {
         userWords.clear()
         userBigrams.clear()
+        words.clear()
         bigrams.clear()
-        words.keys.retainAll { w -> Data.trWords.contains(w) || Data.enWords.contains(w) }
+        trWords.clear()
+        enWords.clear()
+        seed(Data.trWords, 10, true)
+        seed(Data.enWords, 10, false)
+        dirty = false
         sp.edit().clear().apply()
     }
 }

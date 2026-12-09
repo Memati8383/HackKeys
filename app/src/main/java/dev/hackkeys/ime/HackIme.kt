@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.os.Build
@@ -39,6 +38,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import dev.hackkeys.BuildConfig
 import dev.hackkeys.MainActivity
 import dev.hackkeys.core.ClipboardStore
 import dev.hackkeys.core.Data
@@ -70,6 +70,19 @@ import java.util.Locale
  * painted by [KeyCanvas], and every preference is read live from [Prefs].
  */
 class HackIme : InputMethodService(), KeyCanvas.Listener {
+
+    private companion object {
+        val TERMINAL_PACKAGES = setOf(
+            "com.termux",
+            "com.termux.api",
+            "org.connectbot",
+            "com.sonelli.juicessh",
+            "com.server.auditor.ssh.client",
+            "ru.meefik.linuxdeploy",
+            "com.termius",
+            "com.microsoft.rdc.android",
+        )
+    }
 
     private lateinit var prefs: Prefs
     private lateinit var engine: TextEngine
@@ -103,11 +116,26 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var ei: EditorInfo? = null
     private var numeric = false
     private var terminal = false
+    private var passwordField = false
     private var rows: List<List<Key>> = emptyList()
 
     private val handler = Handler(Looper.getMainLooper())
     private var cm: ClipboardManager? = null
     private var ignoreClip = false
+
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (ignoreClip) return@OnPrimaryClipChangedListener
+        val clip = cm?.primaryClip ?: return@OnPrimaryClipChangedListener
+        if (clip.description.hasMimeType("image/*")) return@OnPrimaryClipChangedListener
+        // Never archive what the user typed into a password field, even when the
+        // clipboard provider does not flag it as sensitive (pre-API 33 devices).
+        if (passwordField || !prefs.clipHistory) return@OnPrimaryClipChangedListener
+        val sensitive = clip.description.extras
+            ?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
+        if (sensitive) return@OnPrimaryClipChangedListener
+        val text = runCatching { clip.getItemAt(0).coerceToText(this).toString() }.getOrNull()
+        if (!text.isNullOrBlank()) clips.add(text)
+    }
 
     private var speech: SpeechRecognizer? = null
     private var listening = false
@@ -129,16 +157,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         clips = ClipboardStore(this, prefs)
         snippets = SnippetStore(this)
         cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.addPrimaryClipChangedListener {
-            if (ignoreClip) return@addPrimaryClipChangedListener
-            val clip = cm?.primaryClip ?: return@addPrimaryClipChangedListener
-            if (clip.description.hasMimeType("image/*")) return@addPrimaryClipChangedListener
-            val sensitive = clip.description.extras
-                ?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
-            if (sensitive) return@addPrimaryClipChangedListener
-            val text = runCatching { clip.getItemAt(0).coerceToText(this).toString() }.getOrNull()
-            if (!text.isNullOrBlank()) clips.add(text)
-        }
+        cm?.addPrimaryClipChangedListener(clipListener)
     }
 
     override fun onCreateInputView(): View {
@@ -165,6 +184,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         ei = info
+        passwordField = isPasswordType(info?.inputType ?: 0)
+        // The setup app edits the same stores; refresh so the panel is never stale.
+        clips.reload()
+        snippets.reload()
         shift = false; caps = false; ctrl = false; alt = false
         ctrlLock = false; altLock = false
         layer = Layouts.LAYER_LETTERS
@@ -174,6 +197,30 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         composing = false
         lastSpaceAt = 0L
         rebuild()
+    }
+
+    /**
+     * Keep the composing buffer in sync when the user moves the cursor or the
+     * editor clears the composing region. Without this a later keystroke could
+     * write at the old position.
+     */
+    override fun onUpdateSelection(
+        selectionStart: Int,
+        selectionEnd: Int,
+        composingStart: Int,
+        composingEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(
+            selectionStart, selectionEnd, composingStart, composingEnd,
+            candidatesStart, candidatesEnd,
+        )
+        if (composing && composingStart < 0) {
+            currentWord = ""
+            composing = false
+            refreshSuggestions()
+        }
     }
 
     override fun onFinishInput() {
@@ -188,8 +235,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     override fun onDestroy() {
         engine.save()
         stopVoice()
-        cm?.removePrimaryClipChangedListener {}
+        cm?.removePrimaryClipChangedListener(clipListener)
         super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::prefs.isInitialized && root != null) rebuild()
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -365,11 +417,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun showPanel(p: Int) {
         if (panel == 5 && p != 5) stopVoice()
         panel = p
-        if (p == 5) {
-            rebuild()
-            if (micGranted()) startVoice()
-        } else {
-            rebuild()
+        rebuild()
+        if (p == 5 && !micGranted()) {
+            voiceStatus?.text = s("Mikrofon izni yok", "No microphone permission")
+            voiceStatus?.setTextColor(pal.accent)
         }
     }
 
@@ -451,6 +502,9 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         lastWord = text
         currentWord = ""
         composing = false
+        // The suggestion already inserted the space; remember it so a following
+        // double-space turns into a period instead of leaving two spaces.
+        lastSpaceAt = SystemClock.uptimeMillis()
         refreshSuggestions()
     }
 
@@ -501,7 +555,14 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         if (currentWord.isEmpty()) {
             val now = SystemClock.uptimeMillis()
             if (prefs.doubleSpace && now - lastSpaceAt in 1..360) {
-                ic.deleteSurroundingText(1, 0)
+                // The previous tap may have added a second space (for example right
+                // after a suggestion). Drop the trailing spaces before the period.
+                val before = ic.getTextBeforeCursor(3, 0)?.toString().orEmpty()
+                var spaces = 0
+                while (spaces < before.length && spaces < 2 &&
+                    before[before.length - 1 - spaces] == ' '
+                ) spaces++
+                if (spaces > 0) ic.deleteSurroundingText(spaces, 0)
                 ic.commitText(". ", 1)
                 lastSpaceAt = 0L
             } else {
@@ -516,8 +577,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val expansion = snippets.expand(currentWord)
         val finalWord = expansion ?: engine.autocorrect(currentWord) ?: currentWord
         val cased = applyCase(finalWord, currentWord)
-        ic.commitText(cased + if (expansion == null) " " else " ", 1)
-        engine.learn(cased, lastWord)
+        ic.commitText("$cased ", 1)
+        if (expansion == null) engine.learn(cased, lastWord)
         lastWord = cased
         currentWord = ""
         composing = false
@@ -528,11 +589,22 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun handleBackspace() {
         val ic = currentInputConnection ?: return
+        // Replace an active selection first: backspace must delete what is selected.
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            ic.commitText("", 1)
+            currentWord = ""
+            composing = false
+            lastWord = ""
+            refreshSuggestions()
+            return
+        }
         if (currentWord.isNotEmpty()) {
             currentWord = currentWord.dropLast(1)
             if (currentWord.isEmpty()) {
+                // The composing region itself is removed here; deleting one more
+                // character around it used to eat the space before the word.
                 ic.setComposingText("", 1)
-                ic.deleteSurroundingText(1, 0)
+                ic.finishComposingText()
             } else {
                 ic.setComposingText(currentWord, 1)
             }
@@ -547,13 +619,30 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun deleteWord() {
         val ic = currentInputConnection ?: return
-        if (composing) {
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            ic.commitText("", 1)
+            currentWord = ""
+            composing = false
+            lastWord = ""
+            refreshSuggestions()
+            return
+        }
+        if (composing || currentWord.isNotEmpty()) {
             ic.setComposingText("", 1)
             ic.finishComposingText()
             currentWord = ""
             composing = false
+            lastWord = ""
+            refreshSuggestions()
+            return
         }
         val before = ic.getTextBeforeCursor(96, 0)?.toString() ?: ""
+        // Nothing to swallow when the cursor sits right after a space: the single
+        // backspace on touch-down already removed the whole last word.
+        if (before.isEmpty() || before.last().isWhitespace()) {
+            refreshSuggestions()
+            return
+        }
         val match = Regex("(\\S+)\\s*$").find(before)
         val n = match?.value?.length?.coerceAtLeast(1) ?: 1
         ic.deleteSurroundingText(n, 0)
@@ -564,12 +653,17 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun commitEnter() {
         val ic = currentInputConnection ?: return
         finalizeWord()
-        val action = ei?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: 0
-        if (action != 0 && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+        val opts = ei?.imeOptions ?: 0
+        val action = opts and EditorInfo.IME_MASK_ACTION
+        val newline = opts and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0
+        if (!newline && action != 0 && action != EditorInfo.IME_ACTION_NONE &&
+            action != EditorInfo.IME_ACTION_UNSPECIFIED
+        ) {
             ic.performEditorAction(action)
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
+        resetShift()
         refreshSuggestions()
     }
 
@@ -609,6 +703,11 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun sendCtrl(c: Char) {
+        if (composing) {
+            currentInputConnection?.finishComposingText()
+            currentWord = ""
+            composing = false
+        }
         val code = KeyEvent.KEYCODE_A + (c.lowercaseChar() - 'a')
         val t = SystemClock.uptimeMillis()
         val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
@@ -617,14 +716,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun sendAction(code: Int) {
-        sendDownUpKeyEvents(code)
-        resetMods()
-        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END
-        ) {
+        if (composing) {
+            currentInputConnection?.finishComposingText()
             currentWord = ""
             composing = false
         }
+        sendDownUpKeyEvents(code)
+        resetMods()
     }
 
     private fun applyCase(candidate: String, typed: String): String {
@@ -656,10 +754,24 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun trLocale(): Locale =
         if (prefs.isTurkishLayout()) Locale("tr", "TR") else Locale.ROOT
 
+    /** Keyboard-surface translator. Only the setup app owns the language switch. */
+    private fun s(tr: String, en: String): String = if (prefs.uiLang == "tr") tr else en
+
     private fun isTerminal(info: EditorInfo?): Boolean {
         if (info == null) return false
-        if (info.packageName == "com.termux") return true
-        return info.inputType == EditorInfo.TYPE_NULL
+        if (info.inputType == EditorInfo.TYPE_NULL) return true
+        // Raw key-event editors: terminals and remote shells. TYPE_NULL alone is
+        // also used by some games, so unknown packages still rely on the flag.
+        return info.packageName in TERMINAL_PACKAGES
+    }
+
+    private fun isPasswordType(type: Int): Boolean {
+        val cls = type and InputType.TYPE_MASK_CLASS
+        if (cls != InputType.TYPE_CLASS_TEXT) return false
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
     }
 
     private fun isNumericType(type: Int): Boolean {
@@ -853,9 +965,9 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun settingsPanel(): View {
         val root = vl()
-        root.addView(panelHeader(if (prefs.uiLang == "tr") "AYARLAR" else "SETTINGS"))
+        root.addView(panelHeader(s("AYARLAR", "SETTINGS")))
 
-        val tabs = listOf("TEMA", "TUŞLAR", "YAZIM", "SİSTEM")
+        val tabs = listOf(s("TEMA", "THEME"), s("TUŞLAR", "KEYS"), s("YAZIM", "TYPING"), s("SİSTEM", "SYSTEM"))
         val tabRow = hl()
         tabRow.setPadding(dp(6f), 0, dp(6f), dp(4f))
         for ((i, t) in tabs.withIndex()) {
@@ -904,7 +1016,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                     lp.setMargins(dp(2f), dp(2f), dp(2f), dp(2f))
                     grid.addView(cell, lp)
                 }
-                body.addView(section("PALET", grid))
+                body.addView(section(s("PALET", "PALETTE"), grid))
                 body.addView(spaceView(4f))
 
                 val accents = vl()
@@ -929,97 +1041,105 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                     lp.setMargins(dp(2f), 0, dp(2f), 0)
                     arow.addView(dot, lp)
                 }
-                accents.addView(tv(if (prefs.accent.isEmpty()) "Tema vurgusu" else prefs.accent, 10.5f, pal.muted, mono = true))
+                accents.addView(tv(if (prefs.accent.isEmpty()) s("Tema vurgusu", "Theme accent") else prefs.accent, 10.5f, pal.muted, mono = true))
                 accents.addView(arow)
-                body.addView(section("VURGU", accents))
+                body.addView(section(s("VURGU", "ACCENT"), accents))
             }
 
             1 -> {
                 val size = vl()
-                size.addView(stepRow("Tuş yüksekliği", prefs.keyHeight, 38, 76, 2, " dp") {
+                size.addView(stepRow(s("Tuş yüksekliği", "Key height"), prefs.keyHeight, 38, 76, 2, " dp") {
                     prefs.keyHeight = it; rebuild()
                 })
-                size.addView(stepRow("Tuş aralığı", prefs.keyGap, 1, 10, 1, " dp") {
+                size.addView(stepRow(s("Tuş aralığı", "Key gap"), prefs.keyGap, 1, 10, 1, " dp") {
                     prefs.keyGap = it; rebuild()
                 })
-                size.addView(stepRow("Köşe yuvarlaklığı", prefs.radius, 0, 24, 1, " dp") {
+                size.addView(stepRow(s("Köşe yuvarlaklığı", "Corner radius"), prefs.radius, 0, 24, 1, " dp") {
                     prefs.radius = it; rebuild()
                 })
-                size.addView(stepRow("Yazı boyutu", prefs.fontScale, 80, 140, 5, "%") {
+                size.addView(stepRow(s("Yazı boyutu", "Font scale"), prefs.fontScale, 80, 140, 5, "%") {
                     prefs.fontScale = it; rebuild()
                 })
-                body.addView(section("ÖLÇÜ", size))
+                body.addView(section(s("ÖLÇÜ", "SIZE"), size))
                 body.addView(spaceView(4f))
 
                 val opts = vl()
-                opts.addView(toggleRow("Tuş sesi", prefs.sound) { prefs.sound = it; rebuild() })
-                opts.addView(toggleRow("Titreşim", prefs.vibrate) { prefs.vibrate = it; rebuild() })
-                opts.addView(toggleRow("Tuş önizleme", prefs.preview) { prefs.preview = it; rebuild() })
-                opts.addView(toggleRow("Kompakt düzen", prefs.compact) { prefs.compact = it; rebuild() })
-                opts.addView(toggleRow("Ayrı sayı satırı", prefs.numberRow) { prefs.numberRow = it; rebuild() })
-                body.addView(section("DAVRANIŞ", opts))
+                opts.addView(toggleRow(s("Tuş sesi", "Key sound"), prefs.sound) { prefs.sound = it; rebuild() })
+                opts.addView(toggleRow(s("Titreşim", "Vibration"), prefs.vibrate) { prefs.vibrate = it; rebuild() })
+                opts.addView(toggleRow(s("Tuş önizleme", "Key preview"), prefs.preview) { prefs.preview = it; rebuild() })
+                opts.addView(toggleRow(s("Kompakt düzen", "Compact layout"), prefs.compact) { prefs.compact = it; rebuild() })
+                opts.addView(toggleRow(s("Ayrı sayı satırı", "Number row"), prefs.numberRow) { prefs.numberRow = it; rebuild() })
+                body.addView(section(s("DAVRANIŞ", "BEHAVIOUR"), opts))
             }
 
             2 -> {
                 val lay = vl()
-                lay.addView(choiceRow("Düzen", listOf("qwerty" to "QWERTY", "trq" to "TÜRKÇE Q"), prefs.layout) {
+                lay.addView(choiceRow(s("Düzen", "Layout"), listOf("qwerty" to "QWERTY", "trq" to s("TÜRKÇE Q", "TURKISH Q")), prefs.layout) {
                     prefs.layout = it; rebuild()
                 })
-                lay.addView(choiceRow("Terminal satırı", listOf("auto" to "OTO", "on" to "AÇIK", "off" to "KAPALI"), prefs.topMode) {
+                lay.addView(choiceRow(s("Terminal satırı", "Terminal row"), listOf("auto" to s("OTO", "AUTO"), "on" to s("AÇIK", "ON"), "off" to s("KAPALI", "OFF")), prefs.topMode) {
                     prefs.topMode = it; rebuild()
                 })
-                lay.addView(choiceRow("İmleç satırı", listOf("off" to "KAPALI", "auto" to "TERMİNAL", "on" to "AÇIK"), prefs.cursorRow) {
+                lay.addView(choiceRow(s("İmleç satırı", "Cursor row"), listOf("off" to s("KAPALI", "OFF"), "auto" to s("TERMİNAL", "TERMINAL"), "on" to s("AÇIK", "ON")), prefs.cursorRow) {
                     prefs.cursorRow = it; rebuild()
                 })
-                body.addView(section("DÜZEN", lay))
+                body.addView(section(s("DÜZEN", "LAYOUT"), lay))
                 body.addView(spaceView(4f))
 
                 val typ = vl()
-                typ.addView(toggleRow("Kelime önerileri", prefs.suggestions) { prefs.suggestions = it; rebuild() })
-                typ.addView(toggleRow("Otomatik düzeltme", prefs.autocorrect) { prefs.autocorrect = it })
-                typ.addView(toggleRow("Kaydırarak yaz", prefs.glide) { prefs.glide = it; rebuild() })
-                typ.addView(toggleRow("Parmak izi", prefs.trail) { prefs.trail = it; rebuild() })
-                typ.addView(toggleRow("Çift boşluk = nokta", prefs.doubleSpace) { prefs.doubleSpace = it })
-                typ.addView(toggleRow("Yazdıklarımı öğren", prefs.learn) { prefs.learn = it })
-                body.addView(section("YAZIM", typ))
+                typ.addView(toggleRow(s("Kelime önerileri", "Word suggestions"), prefs.suggestions) { prefs.suggestions = it; rebuild() })
+                typ.addView(toggleRow(s("Otomatik düzeltme", "Autocorrect"), prefs.autocorrect) { prefs.autocorrect = it })
+                typ.addView(toggleRow(s("Kaydırarak yaz", "Swipe typing"), prefs.glide) { prefs.glide = it; rebuild() })
+                typ.addView(toggleRow(s("Parmak izi", "Swipe trail"), prefs.trail) { prefs.trail = it; rebuild() })
+                typ.addView(toggleRow(s("Çift boşluk = nokta", "Double-space = period"), prefs.doubleSpace) { prefs.doubleSpace = it })
+                typ.addView(toggleRow(s("Yazdıklarımı öğren", "Learn my words"), prefs.learn) { prefs.learn = it })
+                body.addView(section(s("YAZIM", "TYPING"), typ))
             }
 
             else -> {
                 val sys = vl()
-                sys.addView(choiceRow("Tek el", listOf("off" to "KAPALI", "left" to "SOL", "right" to "SAĞ"), prefs.oneHand) {
+                sys.addView(choiceRow(s("Tek el", "One hand"), listOf("off" to s("KAPALI", "OFF"), "left" to s("SOL", "LEFT"), "right" to s("SAĞ", "RIGHT")), prefs.oneHand) {
                     prefs.oneHand = it; rebuild()
                 })
-                sys.addView(choiceRow("Arayüz dili", listOf("tr" to "TÜRKÇE", "en" to "ENGLISH"), prefs.uiLang) {
+                sys.addView(choiceRow(s("Arayüz dili", "Interface language"), listOf("tr" to "TÜRKÇE", "en" to "ENGLISH"), prefs.uiLang) {
                     prefs.uiLang = it; rebuild()
                 })
-                sys.addView(toggleRow("Araç çubuğu", prefs.showToolbar) { prefs.showToolbar = it; rebuild() })
-                body.addView(section("SİSTEM", sys))
+                sys.addView(toggleRow(s("Araç çubuğu", "Toolbar"), prefs.showToolbar) { prefs.showToolbar = it; rebuild() })
+                sys.addView(toggleRow(s("Pano geçmişi", "Clipboard history"), prefs.clipHistory) {
+                    prefs.clipHistory = it
+                    if (!it) clips.clear(true)
+                    rebuild()
+                })
+                body.addView(section(s("SİSTEM", "SYSTEM"), sys))
                 body.addView(spaceView(4f))
 
                 val maint = vl()
-                maint.addView(actionButton("Öğrenilen kelimeleri sil") {
+                maint.addView(actionButton(s("Öğrenilen kelimeleri sil", "Clear learned words")) {
                     engine.clearLearned()
-                    toast(if (prefs.uiLang == "tr") "Öğrenilen kelimeler silindi" else "Learned words cleared")
+                    toast(s("Öğrenilen kelimeler silindi", "Learned words cleared"))
                 })
-                maint.addView(actionButton("Panoyu temizle (sabitler kalır)") {
+                maint.addView(actionButton(s("Panoyu temizle (sabitler kalır)", "Clear clipboard (pins remain)")) {
                     clips.clear(true)
-                    toast(if (prefs.uiLang == "tr") "Pano temizlendi" else "Clipboard cleared")
+                    toast(s("Pano temizlendi", "Clipboard cleared"))
                 })
-                maint.addView(actionButton("Tüm ayarları sıfırla") {
-                    prefs.theme = "graphite"
-                    prefs.accent = ""
-                    prefs.layout = "qwerty"
-                    prefs.keyHeight = 50
-                    prefs.keyGap = 3
-                    prefs.radius = 7
-                    prefs.fontScale = 100
-                    prefs.oneHand = "off"
+                maint.addView(actionButton(s("Tüm ayarları sıfırla", "Reset all settings")) {
+                    prefs.reset()
+                    settingsTab = 0
+                    shift = false; caps = false; ctrl = false; alt = false
+                    ctrlLock = false; altLock = false
+                    layer = Layouts.LAYER_LETTERS
                     rebuild()
+                    toast(s("Ayarlar sıfırlandı", "Settings reset"))
                 })
-                body.addView(section("BAKIM", maint))
+                body.addView(section(s("BAKIM", "MAINTENANCE"), maint))
                 body.addView(spaceView(4f))
                 val about = tv(
-                    "HackKeys 5.0.0\nYerel · reklamsız · ağ izni yok\nTüm veriler cihazda kalır.",
+                    s(
+                        "HackKeys ${BuildConfig.VERSION_NAME}\nYerel · reklamsız · ağ izni yok\n" +
+                            "Tüm veriler cihazda kalır. Ses tanıma sistem motoruna gidebilir.",
+                        "HackKeys ${BuildConfig.VERSION_NAME}\nLocal · no ads · no network permission\n" +
+                            "All data stays on the device. Voice may use the system engine.",
+                    ),
                     11f, pal.muted, mono = true,
                 )
                 about.setPadding(dp(4f), dp(4f), dp(4f), dp(6f))
@@ -1031,7 +1151,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun clipboardPanel(): View {
         val root = vl()
-        root.addView(panelHeader("PANO", "TEMİZLE") {
+        root.addView(panelHeader(s("PANO", "CLIPBOARD"), s("TEMİZLE", "CLEAR")) {
             clips.clear(true)
             rebuild()
         })
@@ -1043,10 +1163,19 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val all = clips.all()
-        if (all.isEmpty()) {
+        if (!prefs.clipHistory) {
             val hint = tv(
-                if (prefs.uiLang == "tr") "Pano boş.\nKopyaladığın metinler burada birikir."
-                else "Clipboard is empty.\nCopied text collects here.",
+                s(
+                    "Pano geçmişi kapalı.\nSİSTEM → Pano geçmişi ile açabilirsin.",
+                    "Clipboard history is off.\nEnable it in SYSTEM → Clipboard history.",
+                ),
+                12f, pal.muted, mono = false,
+            )
+            hint.setPadding(dp(10f), dp(18f), dp(10f), dp(10f))
+            list.addView(hint)
+        } else if (all.isEmpty()) {
+            val hint = tv(
+                s("Pano boş.\nKopyaladığın metinler burada birikir.", "Clipboard is empty.\nCopied text collects here."),
                 12f, pal.muted, mono = false,
             )
             hint.setPadding(dp(10f), dp(18f), dp(10f), dp(10f))
@@ -1090,7 +1219,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
         }
         val note = tv(
-            if (prefs.uiLang == "tr") "Dokun: yapıştır · Uzun bas: sabitle" else "Tap: paste · Long-press: pin",
+            s("Dokun: yapıştır · Uzun bas: sabitle", "Tap: paste · Long-press: pin"),
             10f, Themes.alpha(pal.muted, 180), mono = true,
         )
         note.setPadding(dp(10f), dp(4f), 0, dp(2f))
@@ -1100,7 +1229,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun commandsPanel(): View {
         val root = vl()
-        root.addView(panelHeader("KOMUT"))
+        root.addView(panelHeader(s("KOMUT", "COMMANDS")))
         val tabs = HorizontalScrollView(this)
         tabs.isHorizontalScrollBarEnabled = false
         val tabRow = hl()
@@ -1195,13 +1324,17 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun voicePanel(): View {
         val root = vl()
-        root.addView(panelHeader("SES"))
+        root.addView(panelHeader(s("SES", "VOICE")))
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
         val body = vl()
-        body.setPadding(dp(8f), dp(2f), dp(8f), dp(8f))
+        body.setPadding(dp(8f), dp(2f), dp(8f), dp(6f))
         body.gravity = Gravity.CENTER_HORIZONTAL
 
         voiceStatus = tv(
-            if (prefs.uiLang == "tr") "Mikrofon hazır" else "Microphone ready",
+            s("Mikrofon hazır", "Microphone ready"),
             13f, pal.text, mono = true, bold = true,
         ).apply { gravity = Gravity.CENTER }
         body.addView(voiceStatus, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28f)))
@@ -1234,7 +1367,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         }
         body.addView(langRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34f)))
 
-        voiceButton = tv(if (listening) "DUR" else "DİNLE", 14f, if (listening) pal.onAccent else pal.bg, mono = true, bold = true)
+        voiceButton = tv(if (listening) s("DUR", "STOP") else s("DİNLE", "LISTEN"), 14f, if (listening) pal.onAccent else pal.bg, mono = true, bold = true)
         voiceButton!!.gravity = Gravity.CENTER
         voiceButton!!.background = rounded(if (listening) pal.accent else pal.text, 20f)
         voiceButton!!.setOnClickListener {
@@ -1242,17 +1375,33 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             if (listening) stopVoice() else startVoice()
             updateVoiceButton()
         }
-        body.addView(voiceButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f)))
-
         val note = tv(
-            if (prefs.uiLang == "tr") "Tanıma motoru sistemde çalışır. HackKeys ağ izni istemez, ses kaydetmez."
-            else "Recognition runs in the system engine. HackKeys requests no network and stores no audio.",
+            s(
+                "Tanıma sistem motorunda çalışır ve motor sesi buluta gönderebilir. " +
+                    "HackKeys ses kaydetmez, ağ izni istemez.",
+                "Recognition runs in the system engine, which may send audio to the cloud. " +
+                    "HackKeys stores no audio and requests no network permission.",
+            ),
             10f, Themes.alpha(pal.muted, 180), mono = false,
         )
         note.setPadding(dp(2f), dp(8f), dp(2f), 0)
         body.addView(note)
 
-        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        scroll.addView(body, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        root.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+        ))
+
+        val buttonWrap = vl()
+        buttonWrap.setPadding(dp(8f), 0, dp(8f), dp(8f))
+        buttonWrap.addView(voiceButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44f),
+        ))
+        root.addView(buttonWrap, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
         updateVoiceButton()
         return root
     }
@@ -1332,11 +1481,11 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         }
         if (speech == null) speech = SpeechRecognizer.createSpeechRecognizer(this)
         speech?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = setVoice("Dinliyorum…")
-            override fun onBeginningOfSpeech() = setVoice("Dinliyorum…")
+            override fun onReadyForSpeech(params: Bundle?) = setVoice(s("Dinliyorum…", "Listening…"))
+            override fun onBeginningOfSpeech() = setVoice(s("Dinliyorum…", "Listening…"))
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = setVoice("İşleniyor…")
+            override fun onEndOfSpeech() = setVoice(s("İşleniyor…", "Processing…"))
 
             override fun onError(error: Int) {
                 listening = false
@@ -1349,10 +1498,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val best = list?.firstOrNull()
                 if (!best.isNullOrBlank()) {
-                    commitTextDirect(if (prefs.uiLang == "tr") "$best " else "$best ")
-                    setVoice("Yazıldı")
+                    commitTextDirect("$best ")
+                    setVoice(s("Yazıldı", "Inserted"))
                 } else {
-                    setVoice("Sonuç yok")
+                    setVoice(s("Sonuç yok", "No result"))
                 }
                 listening = false
                 voiceWave?.active = false
@@ -1373,12 +1522,15 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, prefs.voiceLang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            // Ask the system recognizer to stay on-device. Support varies by engine;
+            // engines without an offline model may ignore this hint.
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         runCatching { speech?.startListening(intent) }
         listening = true
         voiceWave?.active = true
-        setVoice("Dinliyorum…")
+        setVoice(s("Dinliyorum…", "Listening…"))
         updateVoiceButton()
     }
 
@@ -1401,7 +1553,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun updateVoiceButton() {
         handler.post {
             val b = voiceButton ?: return@post
-            b.text = if (listening) "DUR" else "DİNLE"
+            b.text = if (listening) s("DUR", "STOP") else s("DİNLE", "LISTEN")
             b.setTextColor(if (listening) pal.onAccent else pal.bg)
             b.background = rounded(if (listening) pal.accent else pal.text, 20f)
             voiceWave?.active = listening
@@ -1409,15 +1561,15 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun voiceError(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_AUDIO -> "Ses hatası"
-        SpeechRecognizer.ERROR_CLIENT -> "İstemci hatası"
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mikrofon izni yok"
-        SpeechRecognizer.ERROR_NETWORK -> "Ağ hatası"
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Ağ zaman aşımı"
-        SpeechRecognizer.ERROR_NO_MATCH -> "Anlaşılamadı"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Motor meşgul"
-        SpeechRecognizer.ERROR_SERVER -> "Sunucu hatası"
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Ses duyulmadı"
-        else -> "Tanıma hatası"
+        SpeechRecognizer.ERROR_AUDIO -> s("Ses hatası", "Audio error")
+        SpeechRecognizer.ERROR_CLIENT -> s("İstemci hatası", "Client error")
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> s("Mikrofon izni yok", "No microphone permission")
+        SpeechRecognizer.ERROR_NETWORK -> s("Ağ hatası", "Network error")
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> s("Ağ zaman aşımı", "Network timeout")
+        SpeechRecognizer.ERROR_NO_MATCH -> s("Anlaşılamadı", "Not recognised")
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> s("Motor meşgul", "Engine busy")
+        SpeechRecognizer.ERROR_SERVER -> s("Sunucu hatası", "Server error")
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> s("Ses duyulmadı", "No speech heard")
+        else -> s("Tanıma hatası", "Recognition error")
     }
 }

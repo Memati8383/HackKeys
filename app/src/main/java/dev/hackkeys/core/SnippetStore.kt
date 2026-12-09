@@ -26,7 +26,13 @@ class SnippetStore(ctx: Context) {
         if (trigger.isNotEmpty()) items[trigger] = expansion
     }
 
-    fun expand(token: String): String? = items[token]
+    fun expand(token: String): String? {
+        items[token]?.let { return it }
+        // Triggers are matched case-insensitively so `GM` expands like `gm`.
+        val lower = token.lowercase()
+        for ((k, v) in items) if (k.lowercase() == lower) return v
+        return null
+    }
 
     fun add(trigger: String, expansion: String): Boolean {
         val t = trigger.trim()
@@ -39,6 +45,12 @@ class SnippetStore(ctx: Context) {
     fun remove(trigger: String) {
         items.remove(trigger)
         save()
+    }
+
+    /** Re-reads the store so a running IME sees edits made in the setup app. */
+    fun reload() {
+        items.clear()
+        for (s in (sp.getString("items", "") ?: "").split('\u0001')) parseInto(s)
     }
 
     /** Used by the JSON backup restore; drops the defaults for exactly what was saved. */

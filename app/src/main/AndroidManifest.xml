@@ -9,12 +9,15 @@
     </queries>
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.HackKeys">
+        android:theme="@style/Theme.HackKeys"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"

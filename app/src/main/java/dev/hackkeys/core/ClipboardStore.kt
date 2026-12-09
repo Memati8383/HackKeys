@@ -16,6 +16,7 @@ class ClipboardStore(ctx: Context, private val prefs: Prefs) {
     fun all(): List<String> = pins + items.filter { it !in pins }
 
     fun add(text: String) {
+        if (!prefs.clipHistory) return
         val t = text.trim()
         if (t.isEmpty() || t.length > 8000) return
         items.remove(t)
@@ -44,6 +45,14 @@ class ClipboardStore(ctx: Context, private val prefs: Prefs) {
         items.clear()
         if (!keepPins) pins.clear()
         save()
+    }
+
+    /** Re-reads the store so a running IME sees edits made in the setup app. */
+    fun reload() {
+        items.clear()
+        pins.clear()
+        for (s in (sp.getString("items", "") ?: "").split('\u0001')) if (s.isNotEmpty()) items.add(s)
+        for (s in (sp.getString("pins", "") ?: "").split('\u0001')) if (s.isNotEmpty()) pins.add(s)
     }
 
     /** Used by the JSON backup restore. */

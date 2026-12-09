@@ -85,14 +85,15 @@ class MainActivity : Activity() {
 
     private class DrawerEntry(val row: View, val haystack: String, val caption: View?)
 
-    /** 0 = Kurulum, 1 = Dene, 2 = Görünüm, 3 = Ayarlar. */
+    /** 0 = Dene, 1 = Görünüm, 2 = Ayarlar. */
     private var tab = 0
     private var navShown = true
     private var insetTop = -1
     private var insetNav = -1
 
     private val appVersion: String by lazy {
-        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "5.0.0"
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()
+            ?: BuildConfig.VERSION_NAME
     }
 
     private val isTr: Boolean get() = prefs.uiLang != "en"
@@ -1643,6 +1644,7 @@ class MainActivity : Activity() {
         opts.addView(toggle(s("Kelime önerileri", "Word suggestions"), prefs.suggestions) { prefs.suggestions = it })
         opts.addView(toggle(s("Otomatik düzeltme", "Autocorrect"), prefs.autocorrect) { prefs.autocorrect = it })
         opts.addView(toggle(s("Kaydırarak yaz", "Swipe typing"), prefs.glide) { prefs.glide = it })
+        opts.addView(toggle(s("Pano geçmişi", "Clipboard history"), prefs.clipHistory) { prefs.clipHistory = it })
         opts.addView(toggle(s("Tuş sesi", "Key sound"), prefs.sound) { prefs.sound = it })
         opts.addView(toggle(s("Titreşim", "Vibration"), prefs.vibrate) { prefs.vibrate = it })
         col.addView(opts)
@@ -1744,9 +1746,13 @@ class MainActivity : Activity() {
         box.addView(tv(
             s(
                 "Klavye hiçbir veri göndermez. Öğrenilen kelimeler, pano ve kısayollar " +
-                    "yalnızca cihazda saklanır. Android manifestinde INTERNET izni bulunmaz.",
+                    "yalnızca cihazda saklanır; Android yedeğine de dahil edilmez. " +
+                    "Android manifestinde INTERNET izni bulunmaz. Sesle yazma sistem " +
+                    "tanıma motorunu kullanır ve motor sesi buluta gönderebilir.",
                 "The keyboard never sends data. Learned words, clipboard and shortcuts " +
-                    "live only on the device. The Android manifest has no INTERNET permission.",
+                    "stay on the device and are excluded from Android backup. The manifest " +
+                    "has no INTERNET permission. Voice typing uses the system recognizer, " +
+                    "which may send audio to the cloud.",
             ),
             12f, pal.muted,
         ).apply { setLineSpacing(dpf(2f), 1f) })

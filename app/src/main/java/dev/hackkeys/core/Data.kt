@@ -27,6 +27,12 @@ object Data {
         'l' to "łľ",
         'r' to "ř",
         't' to "ťţ",
+        // Turkish letters: keep a long-press popup so the key never feels dead.
+        'ğ' to "ǧġ",
+        'ü' to "ûùú",
+        'ö' to "ôóò",
+        'ş' to "śš",
+        'ç' to "ćč",
     )
 
     val symbolAlts: Map<String, List<String>> = mapOf(
