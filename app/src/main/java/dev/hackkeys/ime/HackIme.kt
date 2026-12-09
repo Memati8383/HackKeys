@@ -310,6 +310,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun configureCanvas(c: KeyCanvas) {
         c.palette = pal
         c.turkish = prefs.isTurkishLayout()
+        c.uiLang = prefs.uiLang
         c.keyHeightPx = effectiveKeyHeight()
         c.gapPx = dp(prefs.keyGap.toFloat())
         c.radiusPx = dpf(prefs.radius.toFloat())
@@ -372,7 +373,14 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         bar.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
 
         val labels = listOf("≡", "▤", "❯", "\u263A\uFE0E", "◉", "◧")
-        val desc = listOf("Ayarlar", "Pano", "Komutlar", "Emoji", "Sesle yazma", "Tek el")
+        val desc = listOf(
+            s("Ayarlar", "Settings"),
+            s("Pano", "Clipboard"),
+            s("Komutlar", "Commands"),
+            "Emoji",
+            s("Sesle yazma", "Voice input"),
+            s("Tek el", "One-handed"),
+        )
         for (i in labels.indices) {
             val selected = (i == 0 && panel == 1) || (i == 1 && panel == 2) ||
                 (i == 2 && panel == 3) || (i == 3 && panel == 4) ||

@@ -54,6 +54,7 @@ class KeyCanvas @JvmOverloads constructor(
         set(v) { field = v; invalidate() }
     var turkish = false
         set(v) { field = v; invalidate() }
+    var uiLang = "tr"
     var previewEnabled = true
     var trailEnabled = true
     var glideEnabled = true
@@ -661,17 +662,19 @@ class KeyCanvas @JvmOverloads constructor(
         runCatching { parent?.requestSendAccessibilityEvent(this, event) }
     }
 
-    private fun describeKey(key: Key): String = when (key.kind) {
-        KeyKind.SPACE -> "space"
-        KeyKind.ENTER -> "enter"
-        KeyKind.BACKSPACE -> "backspace"
-        KeyKind.SHIFT -> "shift"
-        KeyKind.CTRL -> "control"
-        KeyKind.ALT -> "alt"
-        KeyKind.EMOJI -> "emoji"
-        KeyKind.LAYER -> "switch layer ${key.label}"
-        KeyKind.ACTION -> key.label
-        else -> key.label
+    private fun describeKey(key: Key): String {
+        val tr = uiLang == "tr"
+        return when (key.kind) {
+            KeyKind.SPACE -> if (tr) "boşluk" else "space"
+            KeyKind.ENTER -> if (tr) "enter" else "enter"
+            KeyKind.BACKSPACE -> if (tr) "geri silme" else "backspace"
+            KeyKind.SHIFT -> if (tr) "shift" else "shift"
+            KeyKind.CTRL -> if (tr) "kontrol" else "control"
+            KeyKind.ALT -> "alt"
+            KeyKind.EMOJI -> "emoji"
+            KeyKind.LAYER -> if (tr) "katman ${key.label}" else "switch layer ${key.label}"
+            else -> key.label
+        }
     }
 
     override fun onDetachedFromWindow() {
