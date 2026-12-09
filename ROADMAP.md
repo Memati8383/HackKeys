@@ -106,7 +106,7 @@ Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 - [ ] "Hacker Keyboard" adı/markası kararını netleştir (isim çakışması riski).
 - [ ] Gizlilik politikası URL'si ve Play Data Safety formu.
 - [ ] Release imzalama anahtarı ve `bundleRelease` derlemesi.
-- [ ] GitHub'daki v5.0.0 sürümünü güncel ve imzalı APK/AAB ile yenile
+- [ ] GitHub'daki v5.0.0 sürümünü yeni sürüm etiketi + imzalı APK/AAB ile yenile
       (mevcut asset eski bir debug derlemesidir).
 - [ ] Mağaza metinleri, ekran görüntüleri ve sürüm notları.
 
