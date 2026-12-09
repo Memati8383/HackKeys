@@ -85,6 +85,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Windows'ta `./gradlew` yerine `gradlew.bat` kullanın.
 
+> **Sürüm notu:** GitHub Releases'taki `v5.0.0` paketi ilk debug önizlemesidir.
+> Güncel kod ve düzeltmeler `main` dalındadır; release APK'yı yukarıdaki
+> adımlarla kendiniz derleyebilirsiniz.
+
 ### Klavyeyi aç
 
 1. **Ayarlar → Sistem → Diller ve giriş → Sanal klavye → Klavyeleri yönet**
@@ -166,7 +170,7 @@ Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
 ./gradlew :app:lintDebug          # Android Lint
 ```
 
-CI her push'ta derleme, birim testleri ve lint çalıştırır. Kod stili, sürümleme
+CI her push'ta debug/release derlemesi, birim testleri ve lint çalıştırır. Kod stili, sürümleme
 ve imzalı release adımları: **[Geliştirme](docs/GELISTIRME.md)**.
 
 ## Dokümantasyon
