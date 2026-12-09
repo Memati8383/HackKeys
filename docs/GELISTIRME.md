@@ -61,8 +61,8 @@ Yalnızca belirli bir test:
 
 ## CI
 
-`.github/workflows/android.yml` her `main` push'unda, `v*` etiketinde ve pull
-request'te şunları çalıştırır:
+`.github/workflows/android.yml` her `main` push'unda ve pull request'te şunları
+çalıştırır:
 
 1. JDK 17 kurulumu
 2. Gradle önbelleği
@@ -73,6 +73,36 @@ request'te şunları çalıştırır:
 7. Debug ve release APK'larını artifact olarak yükleme
 
 Durum rozeti README'de görünür.
+
+Etiket (`v*`) push'u ayrı bir koşu başlatmaz; `concurrency` ayarı aynı dal için
+eski koşuları iptal eder. Release dosyaları yerelde derlenip `gh release` ile
+yüklenir.
+
+## GitHub deposu ayarları
+
+Bu ayarlar sürüm kontrolünde tutulmaz, GitHub arayüzünden veya `gh` ile yönetilir.
+
+| Ayar | Değer |
+| --- | --- |
+| Açıklama | `Terminal, SSH ve kod yazımı için geliştirici odaklı, tamamen çevrimdışı Android klavyesi. Kotlin, sıfır bağımlılık, ağ izni yok.` |
+| Web sitesi | `https://github.com/Memati8383/HackKeys/releases/latest` |
+| Etiketler | `android`, `android-keyboard`, `developer-tools`, `foss`, `ime`, `input-method`, `keyboard`, `kotlin`, `kotlin-android`, `offline`, `privacy`, `ssh`, `terminal`, `zero-dependencies` |
+| Wiki | Kapalı (belgeler depoda) |
+| PR birleştirmede dal silme | Açık |
+| Sosyal önizleme | `docs/screenshots/social-preview.png` (1280×640) |
+
+Sosyal önizleme **Settings → General → Social preview** bölümünden yüklenir;
+GitHub API'si bu alanı desteklemez.
+
+Aynı ayarları komut satırından uygulamak için:
+
+```bash
+gh repo edit Memati8383/HackKeys \
+  --description "Terminal, SSH ve kod yazımı için geliştirici odaklı, tamamen çevrimdışı Android klavyesi. Kotlin, sıfır bağımlılık, ağ izni yok." \
+  --homepage https://github.com/Memati8383/HackKeys/releases/latest \
+  --add-topic android,android-keyboard,developer-tools,foss,ime,input-method,keyboard,kotlin,kotlin-android,offline,privacy,ssh,terminal,zero-dependencies \
+  --enable-wiki=false --delete-branch-on-merge
+```
 
 ## Kod stili
 
