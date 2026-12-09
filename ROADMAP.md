@@ -227,7 +227,11 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 5. `yayin: release kucultme, imza iskeleti ve CI release adimi`
 6. `docs: yol haritasini v5.2 sonuclariyla guncelle`
 7. `docs: readme, kullanim belgeleri ve tanitim gorsellerini ekle`
-8. `docs: sayim, release ve surum kontrolu bilgilerini duzelt`
+8. `docs: eski sayim, release ve surum kontrolu bilgilerini duzelt`
+9. `bakim: ikili dosya ve derleme ciktisi kurallarini duzelt`
+10. `docs: readme surum notu ve CI kapsamini guncelle`
+11. `bakim: gradle dagitim ozetini sabitle`
+12. `docs: surum notu, etiket ornegi ve aapt komutunu duzelt`
 
 ## Son doğrulama (v5.2)
 
