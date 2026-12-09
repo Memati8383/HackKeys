@@ -36,7 +36,7 @@ Manifestte yalnızca iki izin vardır:
 Doğrulamak için:
 
 ```bash
-aapt dump badging app/build/outputs/apk/debug/app-debug.apk | grep uses-permission
+aapt dump permissions app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Beklenen çıktı yalnızca `RECORD_AUDIO` ve `VIBRATE` olmalıdır.

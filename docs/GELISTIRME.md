@@ -104,8 +104,8 @@ versionName = "5.0.0"
 Etiket:
 
 ```bash
-git tag -a v5.0.0 -m "HackKeys 5.0.0"
-git push origin v5.0.0
+git tag -a vX.Y.Z -m "HackKeys X.Y.Z"
+git push origin vX.Y.Z
 ```
 
 ## Release derlemesi

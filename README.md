@@ -86,7 +86,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 Windows'ta `./gradlew` yerine `gradlew.bat` kullanın.
 
 > **Sürüm notu:** GitHub Releases'taki `v5.0.0` paketi ilk debug önizlemesidir.
-> Güncel kod ve düzeltmeler `main` dalındadır; release APK'yı yukarıdaki
+> Güncel kod ve düzeltmeler `main` dalındadır; güncel APK'yı yukarıdaki
 > adımlarla kendiniz derleyebilirsiniz.
 
 ### Klavyeyi aç
