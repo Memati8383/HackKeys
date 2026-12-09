@@ -47,7 +47,7 @@ Klavyeyi etkinleştirme adımları: [Kurulum](KURULUM.md).
 ./gradlew :app:lintDebug
 ```
 
-- 12 birim testi: `Keys` ve `Layouts` için saf Kotlin kontrolleri.
+- 16 birim testi: `Keys`, `Layouts` ve `InputRules` için saf Kotlin kontrolleri.
 - Test sonuçları: `app/build/test-results/testDebugUnitTest/`
 - Lint raporu: `app/build/reports/lint-results-debug.html`
 - Lint ayrı bir Gradle görevidir; hata bulursa komut başarısız olur. CI'da da
@@ -67,9 +67,10 @@ request'te şunları çalıştırır:
 1. JDK 17 kurulumu
 2. Gradle önbelleği
 3. `:app:assembleDebug`
-4. `:app:testDebugUnitTest`
-5. `:app:lintDebug`
-6. Debug APK'yı artifact olarak yükleme
+4. `:app:assembleRelease` (imza anahtarı yoksa imzasız)
+5. `:app:testDebugUnitTest`
+6. `:app:lintDebug`
+7. Debug ve release APK'larını artifact olarak yükleme
 
 Durum rozeti README'de görünür.
 
@@ -109,8 +110,9 @@ git push origin v5.0.0
 
 ## Release derlemesi
 
-Şu anda release imzalama yapılandırması yoktur; `bundleRelease` imzasız üretir.
-Mağaza için:
+Release derlemesi R8 ile küçültülür (`isMinifyEnabled` + `isShrinkResources`).
+İmza isteğe bağlıdır: depo kökünde `keystore.properties` varsa release imzalanır,
+yoksa `app-release-unsigned.apk` üretilir.
 
 1. Anahtar oluşturun:
 
@@ -119,19 +121,27 @@ Mağaza için:
      -alias hackkeys -keyalg RSA -keysize 4096 -validity 10000
    ```
 
-2. `~/.gradle/gradle.properties` (veya ortam değişkenleri) içine koyun:
+2. Depo köküne `keystore.properties` ekleyin (`.gitignore`'dadır):
 
    ```properties
-   HACKKEYS_STORE_FILE=/absolute/path/hackkeys-release.jks
-   HACKKEYS_STORE_PASSWORD=…
-   HACKKEYS_KEY_ALIAS=hackkeys
-   HACKKEYS_KEY_PASSWORD=…
+   storeFile=hackkeys-release.jks
+   storePassword=…
+   keyAlias=hackkeys
+   keyPassword=…
    ```
 
-3. `app/build.gradle.kts` içine `signingConfigs` ve `buildTypes.release` ekleyin.
-   Anahtarı **asla** depoya commit etmeyin.
+   `storeFile` depo köküne göre çözülür; mutlak yol da kullanılabilir.
 
-4. Derleyin:
+3. Derleyin:
+
+   ```bash
+   ./gradlew :app:assembleRelease
+   ```
+
+   Çıktı: `app/build/outputs/apk/release/app-release.apk` (imzalı) veya
+   `app-release-unsigned.apk` (anahtar yoksa).
+
+4. Play Store için AAB:
 
    ```bash
    ./gradlew :app:bundleRelease
@@ -139,14 +149,8 @@ Mağaza için:
 
    Çıktı: `app/build/outputs/bundle/release/app-release.aab`
 
-5. APK dağıtacaksanız:
-
-   ```bash
-   ./gradlew :app:assembleRelease
-   ```
-
-Release için küçültme (`isMinifyEnabled`) şu an kapalıdır. R8 açmadan önce
-reflection kullanılmadığını doğrulayın; proguard kuralları buna göre eklenir.
+Anahtarı ve `keystore.properties` dosyasını **asla** depoya commit etmeyin.
+CI'da anahtar bulunmadığı için orada üretilen release APK imzasızdır.
 
 ## Cihazda hızlı döngü
 
@@ -170,8 +174,9 @@ adb logcat -s AndroidRuntime:E
 
 ## Sürüm kontrolü kuralları
 
-- `README.md`, `docs/` ve ekran görüntüleri dışarıda üretilir; kod
-  değişiklikleriyle aynı commit'e karıştırılmaz.
+- `README.md` ve `docs/` kodla birlikte sürümlenir; davranış değişikliğinde aynı
+  pull request'te güncellenir.
+- Büyük tanıtım görselleri (demo, ekran görüntüleri) ayrı bir commit'te eklenir.
 - Commit mesajları Türkçedir ve kısa bir başlık + maddeler içerir.
 - `LICENSE` ve `ROADMAP.md` depoda izlenir.
 - `local.properties`, `.jks`, `*.apk` ve `build/` commit edilmez.

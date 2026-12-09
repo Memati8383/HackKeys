@@ -9,7 +9,7 @@ Uygulama üç sekmeden oluşur:
 
 | Sekme | İçerik |
 | --- | --- |
-| **DENE** | Canlı deneme alanı, klavye durumu, kısayol ipuçları, gizlilik kartı |
+| **DENE** | Canlı deneme alanı ve kısayol ipuçları |
 | **GÖRÜNÜM** | 8 tema, 8 vurgu seçeneği, tuş yüksekliği |
 | **AYARLAR** | Klavye durumu, düzen, öneri/düzeltme, pano geçmişi, ses/titreşim, gizlilik kartı |
 
@@ -84,6 +84,8 @@ Parmak izi (trail) ve tuş önizlemesi ayarlardan kapatılabilir.
   kelimelerde; aynı ilk harf, 1 düzenleme (uzun kelimelerde 2) mesafesi.
   Kod benzeri token'lara ve hâlâ yazılmakta olan kelimenin öneki olduğu
   durumlara dokunmaz. Ayarlardan kapatılabilir.
+- **Parola alanları**: öneriler, otomatik düzeltme, kısayol genişletme, öğrenme ve
+  kaydırarak yazma kapatılır; yazdıklarınız sözlüğe eklenmez.
 - **Kısayollar (snippet)**: `gm`, `tsk`, `brb`, `yol`, `sig`, `todo`, `code`,
   `mail` yazıp boşluğa basınca genişler. Büyük/küçük harf duyarsızdır.
   Çekmecedeki **Kısayollar** ekranından ekleyebilir, arayabilir ve silebilirsin.

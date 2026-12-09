@@ -18,8 +18,8 @@ Hayır. Aynı ihtiyaca hitap eden, bağımsız ve sıfırdan yazılmış bir pro
 Android 8.0 (API 26) ve üzeri. Hedef API 35.
 
 **Play Store'da var mı?**
-Şu an APK olarak dağıtılıyor. Mağaza yayını için imzalama ve gizlilik formu
-adımları [Yol haritası](../ROADMAP.md) içinde.
+Henüz değil; şimdilik kaynaktan derlenen APK ile dağıtılıyor. Mağaza yayını için
+imzalama ve gizlilik formu adımları [Yol haritası](../ROADMAP.md) içinde.
 
 ## Gizlilik
 

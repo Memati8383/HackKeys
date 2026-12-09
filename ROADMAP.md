@@ -13,8 +13,9 @@ Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 - `android.useAndroidX=false` korunur; AndroidX bileşeni kullanılmaz.
 - Değişiklikler mevcut mimariye (Layouts → KeyCanvas → HackIme → TextEngine)
   uygun, küçük ve geri alınabilir olur.
-- README, docs ve ekran görüntüleri dışarıda üretildiği için commit edilmez;
-  kod/manifest/test/CI dosyaları commit edilir.
+- README ve docs kodla birlikte sürümlenir; tanıtım görselleri ayrı commit'te
+  eklenir.
+- Kod, manifest, test ve CI dosyaları küçük ve tek konulu commit'lerle ilerler.
 - Commit mesajları Türkçe ve tek konu odaklıdır.
 
 ## Durum tablosu
@@ -44,7 +45,8 @@ Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 
 - [x] Mevcut `git status` ve derleme durumunu doğrula.
 - [x] Değişiklik öncesi temiz bir `assembleDebug` al.
-- [x] Dış dosyaları (README, docs, ekran görüntüleri) commit dışında tut.
+- [x] Dış dosyaları (README, docs, ekran görüntüleri) ayrı hazırla; yayın
+      öncesinde tek docs commit'iyle ekle.
 
 ## Faz 1 · Gizlilik ve güvenlik (P0, tamamlandı)
 
@@ -83,11 +85,11 @@ Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 - [x] README sıfırdan yazıldı.
 - [x] `docs/` altında 8 Türkçe belge.
 - [x] Bağlantılar ve görsel yolları doğrulandı.
-- [x] README/docs, dışarıda üretim kuralı gereği commit edilmedi.
+- [x] README/docs hazırlandı ve yayın öncesi docs commit'iyle depoya eklendi.
 
 ## Faz 6 · Test ve CI (P1, tamamlandı)
 
-- [x] `Layouts` ve `Keys` birim testleri (12 test).
+- [x] `Layouts`, `Keys` ve `InputRules` birim testleri (16 test).
 - [x] CI'da `testDebugUnitTest` ve `lintDebug`.
 - [x] Yerel test/lint/derleme başarılı.
 
@@ -104,6 +106,8 @@ Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 - [ ] "Hacker Keyboard" adı/markası kararını netleştir (isim çakışması riski).
 - [ ] Gizlilik politikası URL'si ve Play Data Safety formu.
 - [ ] Release imzalama anahtarı ve `bundleRelease` derlemesi.
+- [ ] GitHub'daki v5.0.0 sürümünü güncel ve imzalı APK/AAB ile yenile
+      (mevcut asset eski bir debug derlemesidir).
 - [ ] Mağaza metinleri, ekran görüntüleri ve sürüm notları.
 
 > Not: Faz 14 imza **iskeletini** hazırlar; gerçek anahtar ve mağaza
@@ -164,7 +168,7 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 - [x] İpucu/footer metinlerinin alfa değerlerini 210–225 aralığına çek.
 - [x] Öneri şeridinde yazılan kelimeyi accent yerine nötr renkte göster.
 - [x] Tek el genişliğini %92 → %86.
-- [x] Komut kategori gliflerini güvenli sembollere çek (Git `⋔`, SSH `⇄`).
+- [x] Komut kategori gliflerini kaldır; chip yalnızca kategori adını göstersin.
 - [x] Komut sekmelerine sağ kenar fade'i ekle (kaydırılabilirlik ipucu).
 - [x] **Kabul:** Paper/Solar önizlemeleri görünür; küçük metin okunur;
       komut şeridinde devamı olduğu anlaşılır.
@@ -173,7 +177,7 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 
 - [x] Boşluk tuşu uzun basışı (≈520 ms) TR/EN düzenini değiştirsin.
 - [x] Uzun basışta `onFeedback` ve `rebuild`; `longPressed` boşluk yazımını engeller.
-- [x] KULLANIM/SSS belgelerine boşluk uzun basışını ekle (commit dışı).
+- [x] KULLANIM/SSS belgelerine boşluk uzun basışını ekle.
 - [x] **Kabul:** Boşluk basılı tutulunca düzen değişir, boşluk yazılmaz,
       imleç kaydırma ile çakışmaz.
 
@@ -195,7 +199,7 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 - [x] Cihaz duman testi: klavye açılışı, yazma, çift boşluk, öneri, pano,
       komut, emoji, ses paneli, düzen değiştirme.
 - [x] Parola davranışını statik + birim testle doğrula (cihazda parola alanı yok).
-- [x] Türkçe commit'ler; README/docs commit dışında.
+- [x] Türkçe commit'ler; README/docs ayrı docs commit'iyle depoda.
 - [x] (Opsiyonel) `main` push + CI doğrulaması.
 - [x] **Kabul:** tüm komutlar yeşil, cihazda çökme yok, commit geçmişi temiz.
 
@@ -205,7 +209,7 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 
 | Kontrol | Komut / yöntem | Beklenen |
 |---------|----------------|----------|
-| Birim testler | `:app:testDebugUnitTest` | 12 + yeni testler, 0 hata |
+| Birim testler | `:app:testDebugUnitTest` | 16 test, 0 hata |
 | Lint | `:app:lintDebug` | Yeni hata yok |
 | Debug derleme | `:app:assembleDebug` | Başarılı |
 | Release derleme | `:app:assembleRelease` | Başarılı |
@@ -219,10 +223,11 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 1. `guvenlik: parola alanlarinda oneri, otomatik duzeltme ve ogrenmeyi kapat`
 2. `erisilebilirlik: anahtar, tema ve dil secicilerine TalkBack destegi ekle`
 3. `erisilebilirlik: klavye etiketlerini arayuz diline gore yerellestir`
-4. `gorsel: acik tema kontrastini ve kucuk metinleri iyilestir`
-5. `ux: bosluk uzun basisi ile düzen degistir, tek el genisligini daralt`
-6. `yayin: release kucultme, imza iskeleti ve CI release adimi`
-7. `docs: yol haritasini guncelle`
+4. `gorsel: acik tema kontrasti, serit ipucu ve bosluk etkilesimi`
+5. `yayin: release kucultme, imza iskeleti ve CI release adimi`
+6. `docs: yol haritasini v5.2 sonuclariyla guncelle`
+7. `docs: readme, kullanim belgeleri ve tanitim gorsellerini ekle`
+8. `docs: sayim, release ve surum kontrolu bilgilerini duzelt`
 
 ## Son doğrulama (v5.2)
 

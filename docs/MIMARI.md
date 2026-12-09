@@ -8,9 +8,9 @@ tasarım kararlarını açıklar.
 
 | Ölçü | Değer |
 | --- | --- |
-| Uygulama Kotlin dosyası | 17 |
-| Uygulama kodu | ~5.200 satır |
-| Test dosyası | 2 (12 test) |
+| Uygulama Kotlin dosyası | 18 |
+| Uygulama kodu | ~5.400 satır |
+| Test dosyası | 3 (16 test) |
 | Çalışma zamanı bağımlılığı | 0 |
 | minSdk / target / compile | 26 / 35 / 35 |
 | Sürüm | 5.0.0 (versionCode 500) |
@@ -40,7 +40,7 @@ bulunur ve bu bağımlılık APK'ya girmez.
 │ Keys : Key/KeyKind        saf veri modeli                │
 ├──────────────────────────────────────────────────────────┤
 │ core/                                                    │
-│   Prefs, Themes, Data                                    │
+│   Prefs, Themes, Data, InputRules                        │
 │   TextEngine (sözlük + bigram + autocorrect + glide)     │
 │   ClipboardStore, SnippetStore                           │
 └──────────────────────────────────────────────────────────┘
@@ -59,6 +59,7 @@ testleri emülatörsüz çalışır.
 | `ime/KeyCanvas.kt` | Çizim, dokunma, uzun basış, aksan popup'ı, glide, erişilebilirlik |
 | `ime/HackIme.kt` | `InputMethodService`; metin girişi, paneller, pano dinleyicisi, ses |
 | `core/Prefs.kt` | Tüm kalıcı ayarlar; `hackkeys_v5` |
+| `core/InputRules.kt` | Parola/sayısal alan tespiti; öneri ve öğrenme izolasyonu |
 | `core/Themes.kt` | 8 palet, vurgu rengi, renk yardımcıları |
 | `core/Data.kt` | Aksanlar, sözlük tohumları, komutlar, emoji, varsayılan kısayollar |
 | `core/TextEngine.kt` | Öneri, bigram, otomatik düzeltme, glide çözümü, öğrenme |
@@ -114,6 +115,7 @@ kelime silme önce aktif seçimi siler.
 | Boşlukta kaydır | `spaceAnchorX`; her harf için `onCursorMove(±1)` |
 | Sil tuşunu sola kaydır | `backspaceSwipe` → `onBackspaceWord()` |
 | Uzun bas | `longPressRunnable` (330 ms) → aksan veya `onLongPress` |
+| Boşluğa basılı tut | `longPressRunnable` (520 ms) → `onLongPress` → QWERTY ↔ Türkçe Q |
 | Glide | `gliding`, `glidePath`; `TextEngine.glide` ile çözülür |
 | Çift boşluk | `lastSpaceAt` zaman penceresi → `. ` |
 
@@ -186,4 +188,5 @@ bu şemada yoktur.
 - Sözlük taraması O(n); kelime sayısı çok artarsa trie gerekir.
 - Pano düz metin SharedPreferences'ta; şifreleme yok.
 - `floating` tercihi kodda duruyor ama arayüzde sunulmuyor (gelecek sürüm).
-- Release derlemesi küçültülmüyor/imzalanmıyor; mağaza için ayrı iş.
+- Release R8 ile küçültülür; gerçek imza anahtarı ve mağaza yüklemesi Faz 8'de
+  manuel yapılır.

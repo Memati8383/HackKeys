@@ -33,7 +33,7 @@ için yazıldı:
   pano ve kısayollar cihazda kalır.
 
 Çalışma zamanında **üçüncü parti bağımlılık yoktur** (`android.useAndroidX=false`).
-Debug APK yaklaşık **1 MB**'dır.
+Debug APK yaklaşık **1 MB**, R8 ile küçültülmüş release APK yaklaşık **0,11 MB**'dır.
 
 ## Öne çıkanlar
 
@@ -100,6 +100,7 @@ Ayrıntılı adımlar: **[Kurulum](docs/KURULUM.md)**.
 | Hareket | Sonuç |
 | --- | --- |
 | Boşluk tuşunda kaydır | İmleci harf harf gezdir |
+| Boşluğa basılı tut | QWERTY ↔ Türkçe Q düzenini değiştir |
 | Sil tuşunu sola kaydır | Son kelimeyi sil |
 | Bir tuşu basılı tut | Aksanlı/alternatif karakter popup'ı |
 | Boşluğa çift dokun | Nokta ve boşluk (`. `) |
@@ -124,6 +125,8 @@ HackKeys'in çekirdeği çevrimdışıdır:
   `SharedPreferences` dosyalarında tutulur.
 - Pano geçmişi **parola alanlarında kaydedilmez**; `IS_SENSITIVE` işaretli
   içerik atlanır ve geçmiş tamamen kapatılabilir.
+- **Parola alanlarında** öneri, otomatik düzeltme, kısayol genişletme, öğrenme ve
+  kaydırarak yazma kapalıdır; yazdıklarınız sözlüğe eklenmez.
 - **Sesle yazma** sistemdeki `SpeechRecognizer` motorunu kullanır. Bazı
   cihazlarda bu motor sesi buluta gönderebilir; HackKeys `EXTRA_PREFER_OFFLINE`
   ister ama motor bunu yok sayabilir. HackKeys ses kaydetmez.
@@ -150,7 +153,7 @@ flowchart LR
 - **Tek `Canvas`**: tuş başına View yok; düz view ağacı, düşük jank.
 - **Katman ayrımı**: `Layouts` (saf veri) → `Keys` → `KeyCanvas` (çizim/jest) →
   `HackIme` (giriş) → `TextEngine` (yerel dil motoru).
-- **17 Kotlin dosyası**, yaklaşık **5.200 satır** uygulama kodu; 2 test dosyası.
+- **18 Kotlin dosyası**, yaklaşık **5.400 satır** uygulama kodu; 3 test dosyası.
 - Sözlük, bigram, otomatik düzeltme ve glide tamamen cihazda çalışır.
 
 Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
@@ -159,7 +162,7 @@ Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
 
 ```bash
 ./gradlew :app:assembleDebug      # APK
-./gradlew :app:testDebugUnitTest  # 12 birim testi
+./gradlew :app:testDebugUnitTest  # 16 birim testi
 ./gradlew :app:lintDebug          # Android Lint
 ```
 

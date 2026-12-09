@@ -79,6 +79,18 @@ pano paneli bunu açıkça söyler ve yalnızca o anki panoyu yapıştırır.
 > `EncryptedSharedPreferences` kullanılmıyor). Ortak kullanılan cihazlarda
 > kapatmanız önerilir.
 
+## Yazım motoru izolasyonu
+
+Parola alanları yalnızca panoda değil, yazım motorunda da izole edilir:
+
+- `InputType` varyantları (`PASSWORD`, `VISIBLE_PASSWORD`, `WEB_PASSWORD`) ve
+  sayısal `NUMBER_PASSWORD` alanları tespit edilir.
+- Öneri çubuğu, otomatik düzeltme, kısayol genişletme, sözlük öğrenmesi ve
+  kaydırarak yazma kapatılır.
+- `IME_FLAG_NO_PERSONALIZED_LEARNING` bayrağına uyulur.
+- Bu kurallar `core/InputRules.kt` içinde saf fonksiyonlardır ve birim testleriyle
+  doğrulanır.
+
 ## Sesle yazma
 
 Ses tanıma, cihazdaki **sistem `SpeechRecognizer`** motoruna devredilir.

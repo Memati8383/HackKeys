@@ -132,8 +132,13 @@ Tüm görseller gerçek bir Android cihazdan alınmıştır. Tam ekran görünt�
 Ekran görüntüleri depoya elle eklenir; CI üretmez. Yeni bir görsel almak için:
 
 ```bash
-adb exec-out screencap -p > docs/screenshots/01-home.jpg
+adb shell screencap -p /sdcard/hk.png
+adb pull /sdcard/hk.png hk.png
+# hk.png dosyasını JPEG'e çevirip docs/screenshots/01-home.jpg olarak kaydedin
 ```
+
+> `adb exec-out screencap -p > dosya` özellikle PowerShell'de PNG baytlarını
+> bozabilir; yukarıdaki iki adımlı yöntem daha güvenlidir.
 
 Kırpma ve ölçekleme için herhangi bir görsel düzenleyici kullanılabilir. Dosya
 adlarını koruyun; bu belge ve README doğrudan bu adlara bağlantı verir.
