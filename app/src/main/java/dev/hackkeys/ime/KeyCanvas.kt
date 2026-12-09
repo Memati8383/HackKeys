@@ -111,6 +111,7 @@ class KeyCanvas @JvmOverloads constructor(
     private var gliding = false
     private var glidePath = StringBuilder()
     private val glidePoints = ArrayList<Pair<Float, Float>>(64)
+    private var hoveredVirtualId = -1
 
     private var spaceAnchorX = 0f
     private var spaceMoved = false
@@ -143,6 +144,7 @@ class KeyCanvas @JvmOverloads constructor(
 
     fun setRows(newRows: List<List<Key>>) {
         rows = newRows
+        hoveredVirtualId = -1
         buildCells()
         requestLayout()
         invalidate()
@@ -539,6 +541,47 @@ class KeyCanvas @JvmOverloads constructor(
      * single Canvas view.
      */
     override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodeProvider
+
+    /**
+     * Explore-by-touch: with TalkBack on, dragging a finger reports the key under
+     * it as a hovered virtual node instead of typing. Double-tap then clicks it
+     * through [KeyNodeProvider.performAction].
+     */
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val manager = accessibility ?: return super.dispatchHoverEvent(event)
+        if (!manager.isEnabled || !manager.isTouchExplorationEnabled) {
+            return super.dispatchHoverEvent(event)
+        }
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                val id = virtualIdAt(event.x, event.y)
+                if (id != hoveredVirtualId) {
+                    if (hoveredVirtualId != -1) {
+                        sendVirtualEvent(hoveredVirtualId, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+                    }
+                    hoveredVirtualId = id
+                    if (id != -1) {
+                        sendVirtualEvent(id, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER)
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                if (hoveredVirtualId != -1) {
+                    sendVirtualEvent(hoveredVirtualId, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+                    hoveredVirtualId = -1
+                }
+                return true
+            }
+        }
+        return super.dispatchHoverEvent(event)
+    }
+
+    private fun virtualIdAt(x: Float, y: Float): Int {
+        val cell = keyAt(x, y) ?: return -1
+        val index = cells.indexOfFirst { it === cell }
+        return if (index >= 0) index + 1 else -1
+    }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)

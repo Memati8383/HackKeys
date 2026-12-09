@@ -44,8 +44,7 @@ doğrulandıkça işaretlenir.
 ## Faz 3 · Erişilebilirlik
 
 - [x] `KeyCanvas` için `AccessibilityNodeProvider` ile sanal tuş düğümleri.
-- [ ] TalkBack explore-by-touch (`dispatchHoverEvent`) desteği — sanal ağaç var;
-      parmakla gezinme ayrı bir turda eklenecek.
+- [x] TalkBack explore-by-touch (`dispatchHoverEvent`) desteği.
 - [x] Tuş tıklama/uzun tıklama/odak aksiyonları (`performAction`).
 - [x] Satır/katman değişiminde erişilebilirlik içeriği güncelleme.
 
@@ -91,5 +90,6 @@ doğrulandıkça işaretlenir.
   `EncryptedSharedPreferences` eklenmedi. Yedekleme kapalı ve parola alanları
   hariç tutuldu; ileride şifreleme düşünülebilir.
 - Sözlük taraması hâlâ O(n); kelime sayısı çok artarsa trie gerekir.
-- TalkBack için sanal düğüm ağacı var, parmakla keşif modu yok.
+- TalkBack için sanal düğüm ağacı ve parmakla keşif var; tam test TalkBack açık
+  cihazda yapılmalı.
 - Release derlemesi küçültülmüyor ve imzalanmıyor; mağaza için ayrı iş.
