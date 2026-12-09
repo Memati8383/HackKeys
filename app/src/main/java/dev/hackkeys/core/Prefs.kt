@@ -68,9 +68,40 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("number_row", false)
         set(v) = edit { putBoolean("number_row", v) }
 
+    /** Tool row visibility: "on" always, "auto" in terminals, "off" never. */
     var topMode: String
-        get() = p.getString("top_mode", "auto") ?: "auto"
+        get() = p.getString("top_mode", "on") ?: "on"
         set(v) = edit { putString("top_mode", v) }
+
+    /** Send printable characters as raw key events in terminals (no composition). */
+    var rawTerminal: Boolean
+        get() = p.getBoolean("raw_terminal", true)
+        set(v) = edit { putBoolean("raw_terminal", v) }
+
+    /** Close brackets and quotes automatically, skip over the closing character. */
+    var autoPair: Boolean
+        get() = p.getBoolean("auto_pair", true)
+        set(v) = edit { putBoolean("auto_pair", v) }
+
+    /** Keep the current indentation after a newline and support indent / dedent keys. */
+    var smartIndent: Boolean
+        get() = p.getBoolean("smart_indent", true)
+        set(v) = edit { putBoolean("smart_indent", v) }
+
+    /** Private mode: no learning, no clipboard capture, no suggestions. */
+    var incognito: Boolean
+        get() = p.getBoolean("incognito", false)
+        set(v) = edit { putBoolean("incognito", v) }
+
+    /** Clipboard history lifetime in minutes. 0 keeps entries until cleared. */
+    var clipTtl: Int
+        get() = p.getInt("clip_ttl", 0)
+        set(v) = edit { putInt("clip_ttl", v.coerceIn(0, 10080)) }
+
+    /** Mirror hardware-keyboard modifier state in the on-screen indicators. */
+    var hwMods: Boolean
+        get() = p.getBoolean("hw_mods", true)
+        set(v) = edit { putBoolean("hw_mods", v) }
 
     var cursorRow: String
         get() = p.getString("cursor_row", "off") ?: "off"
@@ -142,6 +173,38 @@ class Prefs(ctx: Context) {
         set(v) = edit { putString("app_mode", v) }
 
     fun palette(): Palette = Themes.withAccent(Themes.byId(theme), accent)
+
+    // ------------------------------------------------------------------ command palette
+
+    /** Most recently inserted commands, newest first. */
+    fun recents(): List<String> =
+        (p.getString("cmd_recents", "") ?: "").split('\u0001').filter { it.isNotBlank() }
+
+    fun addRecent(cmd: String) {
+        if (cmd.isBlank()) return
+        val list = ArrayList(recents())
+        list.remove(cmd)
+        list.add(0, cmd)
+        while (list.size > 12) list.removeAt(list.lastIndex)
+        edit { putString("cmd_recents", list.joinToString("\u0001")) }
+    }
+
+    fun customCommands(): List<String> =
+        (p.getString("cmd_custom", "") ?: "").split('\u0001').filter { it.isNotBlank() }
+
+    fun addCustomCommand(cmd: String) {
+        val t = cmd.trim()
+        if (t.isEmpty()) return
+        val list = ArrayList(customCommands())
+        if (t in list) return
+        list.add(t)
+        edit { putString("cmd_custom", list.joinToString("\u0001")) }
+    }
+
+    fun removeCustomCommand(cmd: String) {
+        val list = ArrayList(customCommands())
+        if (list.remove(cmd)) edit { putString("cmd_custom", list.joinToString("\u0001")) }
+    }
 
     /** Raw preference map with original types, for the JSON backup. */
     fun snapshot(): Map<String, Any> {

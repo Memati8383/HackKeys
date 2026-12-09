@@ -21,6 +21,7 @@ class LayoutsTest {
         hintDigits = true,
         terminal = false,
         showTopRow = false,
+        toolPage = Layouts.TOOL_SHELL,
         showCursorRow = false,
         numeric = false,
     )
@@ -77,6 +78,7 @@ class LayoutsTest {
             hintDigits = false,
             terminal = false,
             showTopRow = false,
+            toolPage = Layouts.TOOL_SHELL,
             showCursorRow = false,
             numeric = true,
         )

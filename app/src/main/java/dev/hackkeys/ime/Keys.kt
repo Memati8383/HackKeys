@@ -3,7 +3,7 @@ package dev.hackkeys.ime
 import android.view.KeyEvent
 
 enum class KeyKind {
-    CHAR, ACTION, SHIFT, CTRL, ALT, SPACE, BACKSPACE, ENTER, LAYER, EMOJI, GAP
+    CHAR, ACTION, SHIFT, CTRL, ALT, SPACE, BACKSPACE, ENTER, LAYER, EMOJI, GAP, CUSTOM
 }
 
 data class Key(
@@ -15,6 +15,8 @@ data class Key(
     val hint: String? = null,
     val repeat: Boolean = false,
     val metaCtrl: Boolean = false,
+    /** Internal action id for [KeyKind.CUSTOM] keys, e.g. `tool:next` or `indent`. */
+    val cmd: String = "",
 ) {
     val isLetter: Boolean get() = kind == KeyKind.CHAR && label.length == 1 && label[0].isLetter()
 }
@@ -28,6 +30,8 @@ object Keys {
         Key(label, KeyKind.ACTION, code = code, metaCtrl = true)
     fun mod(label: String, kind: KeyKind, weight: Float = 1.3f): Key =
         Key(label, kind, weight = weight)
+    fun custom(label: String, cmd: String, weight: Float = 1f): Key =
+        Key(label, KeyKind.CUSTOM, weight = weight, cmd = cmd)
     fun gap(weight: Float = 0.5f): Key = Key("", KeyKind.GAP, weight = weight)
     fun backspace(): Key = Key("⌫", KeyKind.BACKSPACE, weight = 1.35f, code = KeyEvent.KEYCODE_DEL, repeat = true)
     fun enter(): Key = Key("↵", KeyKind.ENTER, weight = 1.4f, code = KeyEvent.KEYCODE_ENTER)

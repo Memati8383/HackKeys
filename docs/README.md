@@ -9,6 +9,7 @@ Türkçedir; kod içindeki arayüz metinleri TR/EN olarak çift dillidir.
 | --- | --- | --- |
 | **[Kurulum](KURULUM.md)** | Kullanıcı | APK, klavyeyi etkinleştirme, izinler, güncelleme |
 | **[Kullanım](KULLANIM.md)** | Kullanıcı | Katmanlar, jestler, paneller, ayarlar, yedekleme |
+| **[Kısayollar](KISAYOLLAR.md)** | Kullanıcı | Ctrl/Alt, araç satırı, FN, makro token'ları kartları |
 | **[SSS](SSS.md)** | Kullanıcı | Sık sorulan sorular ve sorun giderme |
 | **[Gizlilik](GIZLILIK.md)** | Herkes | Veri modeli, izinler, yedekleme, ses tanıma |
 | **[Mimari](MIMARI.md)** | Geliştirici | Modüller, veri akışı, depolama, performans |

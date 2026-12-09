@@ -24,6 +24,7 @@ import android.speech.SpeechRecognizer
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -42,11 +43,13 @@ import dev.hackkeys.MainActivity
 import dev.hackkeys.core.ClipboardStore
 import dev.hackkeys.core.Data
 import dev.hackkeys.core.InputRules
+import dev.hackkeys.core.Macros
 import dev.hackkeys.core.Palette
 import dev.hackkeys.core.Prefs
 import dev.hackkeys.core.SnippetStore
 import dev.hackkeys.core.TextEngine
 import dev.hackkeys.core.Themes
+import dev.hackkeys.core.Tools
 import dev.hackkeys.ui.EmojiFaceView
 import dev.hackkeys.ui.HkSwitch
 import dev.hackkeys.ui.MiniKeyboardView
@@ -82,12 +85,25 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             "com.termius",
             "com.microsoft.rdc.android",
         )
+
+        val OPENERS = mapOf(
+            '(' to ')', '[' to ']', '{' to '}', '<' to '>',
+            '"' to '"', '\'' to '\'', '`' to '`',
+        )
+        val CLOSERS = OPENERS.values.toSet()
+        val QUOTE_CONTEXT = setOf("", "(", "[", "{", "=", ",", ":", ";", " ", "\n")
+
+        const val CMD_RECENTS = 100
+        const val CMD_TOOLS = 101
+        const val CMD_CUSTOM = 102
+        const val CMD_SHORTCUTS = 103
     }
 
     private lateinit var prefs: Prefs
     private lateinit var engine: TextEngine
     private lateinit var clips: ClipboardStore
     private lateinit var snippets: SnippetStore
+    private lateinit var macros: Macros
     private var pal: Palette = Themes.byId("graphite")
 
     private var root: FrameLayout? = null
@@ -100,6 +116,23 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var settingsTab = 0
     private var cmdTab = 0
     private var emoTab = 0
+    private var toolPage = Layouts.TOOL_SHELL
+
+    private var cmdQuery = ""
+    private var cmdShowRecents = true
+
+    private var recording = false
+    private val macroBuffer = StringBuilder()
+    private var statusTv: TextView? = null
+    private var prompt: Prompt? = null
+
+    private class Prompt(
+        val title: String,
+        var buffer: String,
+        val hint: String,
+        val mode: String,
+        val onOk: (String) -> Unit,
+    )
 
     private var shift = false
     private var caps = false
@@ -157,6 +190,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         engine = TextEngine.get(this, prefs)
         clips = ClipboardStore(this, prefs)
         snippets = SnippetStore(this)
+        macros = Macros(this)
         cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         cm?.addPrimaryClipChangedListener(clipListener)
     }
@@ -165,13 +199,23 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val r = FrameLayout(this)
         r.setBackgroundColor(pal.bg)
         r.setOnApplyWindowInsetsListener { v, insets ->
+            // An IME window draws behind the system bars, so the navigation bar
+            // area has to be reserved here or its buttons (keyboard hide arrow,
+            // input-method globe, gesture handle) end up on top of the keys.
+            // On Android 11+ an IME receives that area as caption bar insets,
+            // which navigationBars() alone does not report; systemBars() covers
+            // navigation, caption and legacy bars alike. The padding leaves an
+            // empty strip at the bottom so the last key row sits above them.
             val nav = if (Build.VERSION.SDK_INT >= 30) {
-                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                insets.getInsets(WindowInsets.Type.systemBars()).bottom
             } else {
                 @Suppress("DEPRECATION")
                 insets.systemWindowInsetBottom
             }
-            v.setPadding(0, 0, 0, nav)
+            if (v.paddingBottom != nav) {
+                v.setPadding(0, 0, 0, nav)
+                v.requestLayout()
+            }
             insets
         }
         val s = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -187,15 +231,19 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         ei = info
         passwordField = InputRules.isPasswordType(info?.inputType ?: 0)
         val opts = info?.imeOptions ?: 0
-        learnAllowed = !passwordField &&
+        learnAllowed = !passwordField && !prefs.incognito &&
             (opts and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
         // The setup app edits the same stores; refresh so the panel is never stale.
         clips.reload()
         snippets.reload()
+        macros.reload()
         shift = false; caps = false; ctrl = false; alt = false
         ctrlLock = false; altLock = false
         layer = Layouts.LAYER_LETTERS
         panel = 0
+        prompt = null
+        recording = false
+        macroBuffer.setLength(0)
         currentWord = ""
         lastWord = ""
         composing = false
@@ -248,6 +296,34 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         if (::prefs.isInitialized && root != null) rebuild()
     }
 
+    /**
+     * A hardware keyboard can drive the same modifiers. Keep the on-screen
+     * indicators honest while still letting the app receive the event.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (::prefs.isInitialized && prefs.hwMods) syncHardwareMods(keyCode, event)
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (::prefs.isInitialized && prefs.hwMods) syncHardwareMods(keyCode, event)
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun syncHardwareMods(keyCode: Int, event: KeyEvent) {
+        if (keyCode == KeyEvent.KEYCODE_CAPS_LOCK) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                caps = !caps
+                shift = false
+            }
+        } else {
+            shift = event.isShiftPressed
+            ctrl = event.isCtrlPressed
+            alt = event.isAltPressed
+        }
+        updateMods()
+    }
+
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     // ------------------------------------------------------------------ shell
@@ -282,8 +358,14 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(38f),
         ))
 
-        if (panel == 0) {
-            if (prefs.suggestions && !numeric && !terminal && !passwordField) {
+        prompt?.let { s.addView(promptBar(it), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46f),
+        )) }
+
+        // While a prompt is open the keys must be reachable: the in-keyboard buffer
+        // is typed with the same surface, so show it over any open panel.
+        if (panel == 0 || prompt != null) {
+            if (prompt == null && prefs.suggestions && !numeric && !terminal && !passwordField && !prefs.incognito) {
                 s.addView(buildSuggestionBar(), LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(34f),
                 ))
@@ -299,6 +381,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 2 -> clipboardPanel()
                 3 -> commandsPanel()
                 4 -> emojiPanel()
+                6 -> macrosPanel()
                 else -> voicePanel()
             }
             s.addView(content, LinearLayout.LayoutParams(
@@ -337,6 +420,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             hintDigits = true,
             terminal = terminal,
             showTopRow = showTop,
+            toolPage = toolPage,
             showCursorRow = showCursor,
             numeric = numeric,
         )
@@ -372,20 +456,35 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         }
         bar.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
 
-        val labels = listOf("≡", "▤", "❯", "\u263A\uFE0E", "◉", "◧")
+        val status = tv(statusText(), 9f, statusColor(), mono = true, bold = true).apply {
+            letterSpacing = 0.08f
+            gravity = Gravity.CENTER
+            setPadding(dp(4f), 0, dp(6f), 0)
+        }
+        status.setOnClickListener {
+            // While recording, the status chip is the stop button.
+            if (recording) stopRecording()
+        }
+        statusTv = status
+        bar.addView(status, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+
+        val labels = listOf("≡", "▤", "❯", "⌘", "\u263A\uFE0E", "◉", "◧")
         val desc = listOf(
             s("Ayarlar", "Settings"),
             s("Pano", "Clipboard"),
             s("Komutlar", "Commands"),
+            s("Makrolar", "Macros"),
             "Emoji",
             s("Sesle yazma", "Voice input"),
             s("Tek el", "One-handed"),
         )
+        val panels = intArrayOf(1, 2, 3, 6, 4, 5, -1)
         for (i in labels.indices) {
-            val selected = (i == 0 && panel == 1) || (i == 1 && panel == 2) ||
-                (i == 2 && panel == 3) || (i == 3 && panel == 4) ||
-                (i == 4 && panel == 5) || (i == 5 && prefs.oneHand != "off")
-            val b: View = if (i == 3) {
+            val selected = (panels[i] > 0 && panel == panels[i]) ||
+                (i == 6 && prefs.oneHand != "off")
+            val b: View = if (i == 4) {
                 EmojiFaceView(this).apply {
                     palette = pal
                     active = selected
@@ -405,18 +504,17 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             b.setOnClickListener {
                 onFeedback()
                 when (i) {
-                    0 -> showPanel(if (panel == 1) 0 else 1)
-                    1 -> showPanel(if (panel == 2) 0 else 2)
-                    2 -> showPanel(if (panel == 3) 0 else 3)
-                    3 -> showPanel(if (panel == 4) 0 else 4)
-                    4 -> showPanel(if (panel == 5) 0 else 5)
-                    else -> {
+                    6 -> {
                         prefs.oneHand = when (prefs.oneHand) {
                             "off" -> "right"
                             "right" -> "left"
                             else -> "off"
                         }
                         rebuild()
+                    }
+                    else -> {
+                        val target = panels[i]
+                        showPanel(if (panel == target) 0 else target)
                     }
                 }
             }
@@ -427,8 +525,33 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         return bar
     }
 
+    private fun statusText(): String {
+        val parts = ArrayList<String>(4)
+        if (recording) parts.add("● REC")
+        if (prefs.incognito) parts.add(s("GİZLİ", "PRIVATE"))
+        if (ctrl) parts.add("⌃")
+        if (alt) parts.add("⌥")
+        if (caps) parts.add("⇪") else if (shift) parts.add("⇧")
+        return parts.joinToString(" ")
+    }
+
+    private fun statusColor(): Int = when {
+        recording -> pal.accent
+        prefs.incognito -> pal.accent
+        ctrl || alt || shift || caps -> pal.accent
+        else -> Themes.alpha(pal.muted, 200)
+    }
+
+    private fun updateStatus() {
+        val t = statusTv ?: return
+        t.text = statusText()
+        t.setTextColor(statusColor())
+    }
+
     private fun showPanel(p: Int) {
         if (panel == 5 && p != 5) stopVoice()
+        prompt = null
+        if (p != 3) cmdQuery = ""
         panel = p
         rebuild()
         if (p == 5 && !micGranted()) {
@@ -524,17 +647,24 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     // ------------------------------------------------------------------ typing
 
     private fun commitChar(ch: String) {
+        if (ch.isEmpty()) return
         val ic = currentInputConnection ?: return
         var c = ch
-        if ((shift || caps) && c.length == 1 && c[0].isLetter()) c = upper(c[0]).toString()
+        if (shift || caps) c = applyShift(c)
 
-        if (ctrl && c.length == 1 && c[0].isLetter()) {
-            sendCtrl(c[0])
-            resetMods()
+        // A held modifier turns the key into a real shortcut instead of text.
+        if (ctrl || alt) {
+            sendCombo(c[0])
             return
         }
 
-        if (c.length == 1 && c[0].isLetter()) {
+        if (c.length == 1 && handlePairOrSkip(ic, c[0])) {
+            resetShift()
+            refreshSuggestions()
+            return
+        }
+
+        if (c.length == 1 && c[0].isLetter() && !terminal) {
             currentWord += c
             composing = true
             ic.setComposingText(currentWord, 1)
@@ -546,18 +676,144 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             return
         }
 
-        if (ctrl || alt) resetMods()
         finalizeWord()
-        ic.commitText(c, 1)
+        if (terminal && prefs.rawTerminal) sendCharKeys(c) else ic.commitText(c, 1)
         resetShift()
         refreshSuggestions()
+    }
+
+    private fun applyShift(ch: String): String {
+        if (ch.length != 1) return ch
+        val c = ch[0]
+        if (c.isLetter()) return upper(c).toString()
+        // Digits and punctuation follow the same map a physical keyboard uses.
+        return when (c) {
+            in '1'..'9' -> "!@#$%^&*("[(c - '1')].toString()
+            '0' -> ")"
+            '-' -> "_"
+            '=' -> "+"
+            '[' -> "{"
+            ']' -> "}"
+            '\\' -> "|"
+            ';' -> ":"
+            '\'' -> "\""
+            ',' -> "<"
+            '.' -> ">"
+            '/' -> "?"
+            '`' -> "~"
+            else -> ch
+        }
+    }
+
+    private fun handlePairOrSkip(ic: InputConnection, c: Char): Boolean {
+        if (terminal || passwordField || !prefs.autoPair) return false
+        val close = OPENERS[c]
+        val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+
+        // Typing an opening bracket around a selection wraps it.
+        if (!selected.isNullOrEmpty() && close != null) {
+            ic.commitText("$c$selected$close", 1)
+            currentWord = ""
+            composing = false
+            lastWord = ""
+            return true
+        }
+        if (c in CLOSERS) {
+            val after = runCatching { ic.getTextAfterCursor(1, 0)?.toString() }.getOrNull()
+            if (after == c.toString()) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+                return true
+            }
+        }
+        if (close == null) return false
+        val before = runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull()
+        // Never pair after a backslash: the user is escaping on purpose.
+        if (before == "\\") return false
+        // Quotes only pair in code-like positions so prose stays natural.
+        if ((c == '"' || c == '\'') && before !in QUOTE_CONTEXT) return false
+        ic.commitText("$c$close", 1)
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+        return true
+    }
+
+    private fun sendCombo(ch: Char) {
+        finishComposing()
+        val lower = ch.lowercaseChar()
+        if (!terminal && ctrl && !alt) {
+            when (lower) {
+                'a' -> if (!editAction(android.R.id.selectAll)) sendCharKeys(ch.toString())
+                'c' -> if (!editAction(android.R.id.copy)) sendCharKeys(ch.toString())
+                'x' -> if (!editAction(android.R.id.cut)) sendCharKeys(ch.toString())
+                'v' -> if (!editAction(android.R.id.paste)) pasteSystemClipboard()
+                'z' -> {
+                    val id = if (shift || caps) android.R.id.redo else android.R.id.undo
+                    if (!editAction(id)) sendCharKeys(ch.toString())
+                }
+                'y' -> if (!editAction(android.R.id.redo)) sendCharKeys(ch.toString())
+                else -> sendCharKeys(ch.toString())
+            }
+        } else {
+            sendCharKeys(ch.toString())
+        }
+        resetShift()
+        resetMods()
+    }
+
+    private fun editAction(id: Int): Boolean {
+        val ic = currentInputConnection ?: return false
+        return runCatching { ic.performContextMenuAction(id) }.getOrDefault(false)
+    }
+
+    private fun pasteSystemClipboard() {
+        val text = runCatching { cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() }
+            .getOrNull()
+        if (text.isNullOrEmpty()) return
+        ignoreClip = true
+        commitTextDirect(text)
+        handler.postDelayed({ ignoreClip = false }, 400)
+    }
+
+    /** Sends one character as a real key event with the active modifiers. */
+    private fun sendCharKeys(ch: String) {
+        val ic = currentInputConnection ?: return
+        val chars = ch.toCharArray()
+        val map = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+        val events = runCatching { map.getEvents(chars) }.getOrNull()
+        if (events.isNullOrEmpty()) {
+            // No key mapping (emoji, composed glyphs): fall back to text.
+            ic.commitText(ch, 1)
+            return
+        }
+        val meta = metaState()
+        for (e in events) {
+            val t = SystemClock.uptimeMillis()
+            val m = meta or e.metaState
+            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, e.keyCode, 0, m))
+            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, e.keyCode, 0, m))
+        }
+    }
+
+    private fun metaState(): Int {
+        var meta = 0
+        if (ctrl) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        if (alt) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        if (shift || caps) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        return meta
+    }
+
+    private fun finishComposing() {
+        if (composing) {
+            currentInputConnection?.finishComposingText()
+            currentWord = ""
+            composing = false
+        }
     }
 
     private fun finalizeWord() {
         val ic = currentInputConnection ?: return
         if (currentWord.isEmpty()) return
         if (composing) ic.finishComposingText()
-        if (learnAllowed) engine.learn(currentWord, lastWord)
+        if (canLearn()) engine.learn(currentWord, lastWord)
         lastWord = if (passwordField) "" else currentWord
         currentWord = ""
         composing = false
@@ -567,7 +823,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val ic = currentInputConnection ?: return
         if (currentWord.isEmpty()) {
             val now = SystemClock.uptimeMillis()
-            if (prefs.doubleSpace && now - lastSpaceAt in 1..360) {
+            if (prefs.doubleSpace && !terminal && !passwordField && now - lastSpaceAt in 1..360) {
                 // The previous tap may have added a second space (for example right
                 // after a suggestion). Drop the trailing spaces before the period.
                 val before = ic.getTextBeforeCursor(3, 0)?.toString().orEmpty()
@@ -595,7 +851,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             else expansion ?: engine.autocorrect(currentWord) ?: currentWord
         val cased = applyCase(finalWord, currentWord)
         ic.commitText("$cased ", 1)
-        if (expansion == null && learnAllowed) engine.learn(cased, lastWord)
+        if (expansion == null && canLearn()) engine.learn(cased, lastWord)
         lastWord = if (passwordField) "" else cased
         currentWord = ""
         composing = false
@@ -606,11 +862,23 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun handleBackspace() {
         val ic = currentInputConnection ?: return
+        // Ctrl / Alt + backspace deletes the previous word, like a desktop shell.
+        if (ctrl || alt) {
+            deleteWord()
+            resetMods()
+            return
+        }
         // Replace an active selection first: backspace must delete what is selected.
         if (!ic.getSelectedText(0).isNullOrEmpty()) {
             ic.commitText("", 1)
             currentWord = ""
             composing = false
+            lastWord = ""
+            refreshSuggestions()
+            return
+        }
+        // An empty auto-paired pair is removed as a whole: (|) → nothing.
+        if (!terminal && prefs.autoPair && currentWord.isEmpty() && deleteEmptyPair(ic)) {
             lastWord = ""
             refreshSuggestions()
             return
@@ -667,6 +935,16 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         refreshSuggestions()
     }
 
+    /** Removes `()` `[]` `{}` `""` in one keystroke when the cursor is inside. */
+    private fun deleteEmptyPair(ic: InputConnection): Boolean {
+        val before = runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull() ?: return false
+        val after = runCatching { ic.getTextAfterCursor(1, 0)?.toString() }.getOrNull() ?: return false
+        if (before.length != 1 || after.length != 1) return false
+        if (OPENERS[before[0]] != after[0]) return false
+        ic.deleteSurroundingText(1, 1)
+        return true
+    }
+
     private fun commitEnter() {
         val ic = currentInputConnection ?: return
         finalizeWord()
@@ -677,10 +955,73 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             action != EditorInfo.IME_ACTION_UNSPECIFIED
         ) {
             ic.performEditorAction(action)
+        } else if (!terminal && prefs.smartIndent && isMultilineText()) {
+            // Continue the current indentation, like an editor would.
+            val before = runCatching { ic.getTextBeforeCursor(512, 0)?.toString() }
+                .getOrNull().orEmpty()
+            val line = before.substringAfterLast('\n')
+            val indent = line.takeWhile { it == ' ' || it == '\t' }
+            if (indent.isEmpty()) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+            else ic.commitText("\n$indent", 1)
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
         resetShift()
+        refreshSuggestions()
+    }
+
+    private fun isMultilineText(): Boolean {
+        val type = ei?.inputType ?: return false
+        if (type and android.text.InputType.TYPE_MASK_CLASS != android.text.InputType.TYPE_CLASS_TEXT) return false
+        return type and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+    }
+
+    private fun insertIndent() {
+        if (terminal) {
+            sendKey(KeyEvent.KEYCODE_TAB)
+        } else {
+            commitTextDirect("  ")
+        }
+        resetMods()
+    }
+
+    private fun dedent() {
+        val ic = currentInputConnection ?: return
+        if (terminal) {
+            sendKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
+            return
+        }
+        val before = runCatching { ic.getTextBeforeCursor(2, 0)?.toString() }.getOrNull().orEmpty()
+        val n = before.length - before.trimStart(' ').length
+        if (n > 0) ic.deleteSurroundingText(n, 0)
+    }
+
+    /**
+     * Duplicates the current line. Uses Home/End with Shift so it follows whatever
+     * "line" means to the editor (wrapped lines included).
+     */
+    private fun duplicateLine() {
+        val ic = currentInputConnection ?: return
+        finishComposing()
+        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        sendKey(KeyEvent.KEYCODE_MOVE_HOME, shift)
+        sendKey(KeyEvent.KEYCODE_MOVE_END, shift)
+        val line = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+        if (line.isNullOrEmpty()) {
+            refreshSuggestions()
+            return
+        }
+        ic.commitText(line + "\n" + line, 1)
+        lastWord = ""
+        refreshSuggestions()
+    }
+
+    private fun commentLine() {
+        val ic = currentInputConnection ?: return
+        finishComposing()
+        sendKey(KeyEvent.KEYCODE_MOVE_HOME)
+        ic.commitText("// ", 1)
+        lastWord = ""
         refreshSuggestions()
     }
 
@@ -704,6 +1045,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             it.altOn = alt
             it.invalidate()
         }
+        updateStatus()
     }
 
     private fun resetShift() {
@@ -720,25 +1062,23 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun sendCtrl(c: Char) {
-        if (composing) {
-            currentInputConnection?.finishComposingText()
-            currentWord = ""
-            composing = false
-        }
+        finishComposing()
         val code = KeyEvent.KEYCODE_A + (c.lowercaseChar() - 'a')
+        val meta = metaState() or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        sendKey(code, meta)
+    }
+
+    /** Sends a down/up pair with an explicit meta state. */
+    private fun sendKey(code: Int, meta: Int = 0) {
+        val ic = currentInputConnection ?: return
         val t = SystemClock.uptimeMillis()
-        val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-        currentInputConnection?.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta))
-        currentInputConnection?.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, meta))
     }
 
     private fun sendAction(code: Int) {
-        if (composing) {
-            currentInputConnection?.finishComposingText()
-            currentWord = ""
-            composing = false
-        }
-        sendDownUpKeyEvents(code)
+        finishComposing()
+        sendKey(code, metaState())
         resetMods()
     }
 
@@ -774,6 +1114,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     /** Keyboard-surface translator. Only the setup app owns the language switch. */
     private fun s(tr: String, en: String): String = if (prefs.uiLang == "tr") tr else en
 
+    private fun canLearn(): Boolean = learnAllowed && !prefs.incognito && !passwordField
+
     private fun isTerminal(info: EditorInfo?): Boolean {
         if (info == null) return false
         if (info.inputType == EditorInfo.TYPE_NULL) return true
@@ -785,6 +1127,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     // ------------------------------------------------------------------ KeyCanvas.Listener
 
     override fun onKey(key: Key) {
+        prompt?.let { p -> promptKey(p, key); return }
+        if (recording) recordKey(key)
         when (key.kind) {
             KeyKind.CHAR -> commitChar(key.label)
             KeyKind.SPACE -> commitSpace()
@@ -815,8 +1159,33 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                     sendAction(key.code)
                 }
             }
+            KeyKind.CUSTOM -> onCustom(key.cmd)
             KeyKind.GAP -> Unit
         }
+    }
+
+    private fun onCustom(cmd: String) {
+        when {
+            cmd == "tool:next" -> {
+                toolPage = (toolPage + 1) % Layouts.TOOL_PAGES
+                refreshRows()
+            }
+            cmd == "tool:prev" -> {
+                toolPage = (toolPage + Layouts.TOOL_PAGES - 1) % Layouts.TOOL_PAGES
+                refreshRows()
+            }
+            cmd == "indent" -> insertIndent()
+            cmd == "dedent" -> dedent()
+            cmd == "dup" -> duplicateLine()
+            cmd == "comment" -> commentLine()
+            cmd.startsWith("macro:") -> runMacro(cmd.removePrefix("macro:"))
+        }
+    }
+
+    /** Rebuilds only the key surface, keeping the current panel open. */
+    private fun refreshRows() {
+        rows = currentRows()
+        canvas?.let { configureCanvas(it) }
     }
 
     override fun onGlide(path: String) {
@@ -824,7 +1193,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val best = candidates.firstOrNull() ?: return
         val ic = currentInputConnection ?: return
         ic.commitText(best + " ", 1)
-        if (learnAllowed) engine.learn(best, lastWord)
+        if (canLearn()) engine.learn(best, lastWord)
         lastWord = if (passwordField) "" else best
         currentWord = ""
         composing = false
@@ -847,6 +1216,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             KeyKind.SHIFT -> { shift = true; caps = true; updateMods() }
             KeyKind.CTRL -> { ctrl = true; ctrlLock = true; updateMods() }
             KeyKind.ALT -> { alt = true; altLock = true; updateMods() }
+            KeyKind.CUSTOM -> if (key.cmd == "tool:next") {
+                toolPage = (toolPage + Layouts.TOOL_PAGES - 1) % Layouts.TOOL_PAGES
+                refreshRows()
+            }
             KeyKind.SPACE -> {
                 // Hold space to flip between QWERTY and Turkish Q. The tap is
                 // suppressed by KeyCanvas once the long press fires, so no
@@ -1087,7 +1460,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 lay.addView(choiceRow(s("Düzen", "Layout"), listOf("qwerty" to "QWERTY", "trq" to s("TÜRKÇE Q", "TURKISH Q")), prefs.layout) {
                     prefs.layout = it; rebuild()
                 })
-                lay.addView(choiceRow(s("Terminal satırı", "Terminal row"), listOf("auto" to s("OTO", "AUTO"), "on" to s("AÇIK", "ON"), "off" to s("KAPALI", "OFF")), prefs.topMode) {
+                lay.addView(choiceRow(s("Araç satırı", "Tool row"), listOf("on" to s("AÇIK", "ON"), "auto" to s("OTO", "AUTO"), "off" to s("KAPALI", "OFF")), prefs.topMode) {
                     prefs.topMode = it; rebuild()
                 })
                 lay.addView(choiceRow(s("İmleç satırı", "Cursor row"), listOf("off" to s("KAPALI", "OFF"), "auto" to s("TERMİNAL", "TERMINAL"), "on" to s("AÇIK", "ON")), prefs.cursorRow) {
@@ -1104,6 +1477,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 typ.addView(toggleRow(s("Çift boşluk = nokta", "Double-space = period"), prefs.doubleSpace) { prefs.doubleSpace = it })
                 typ.addView(toggleRow(s("Yazdıklarımı öğren", "Learn my words"), prefs.learn) { prefs.learn = it })
                 body.addView(section(s("YAZIM", "TYPING"), typ))
+                body.addView(spaceView(4f))
+
+                val dev = vl()
+                dev.addView(toggleRow(s("Parantez eşle", "Auto-close brackets"), prefs.autoPair) { prefs.autoPair = it })
+                dev.addView(toggleRow(s("Girintiyi koru", "Keep indentation"), prefs.smartIndent) { prefs.smartIndent = it })
+                dev.addView(toggleRow(s("Terminalde ham tuş", "Raw keys in terminal"), prefs.rawTerminal) { prefs.rawTerminal = it })
+                body.addView(section(s("GELİŞTİRİCİ", "DEVELOPER"), dev))
             }
 
             else -> {
@@ -1120,7 +1500,42 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                     if (!it) clips.clear(true)
                     rebuild()
                 })
+                sys.addView(choiceRow(
+                    s("Pano ömrü", "Clipboard lifetime"),
+                    listOf("0" to s("KAPALI", "OFF"), "5" to "5dk", "60" to "1sa", "1440" to s("1 GÜN", "1 DAY")),
+                    prefs.clipTtl.toString(),
+                ) {
+                    prefs.clipTtl = it.toIntOrNull() ?: 0
+                    clips.reload()
+                    rebuild()
+                })
+                sys.addView(toggleRow(s("Gizli mod", "Private mode"), prefs.incognito) {
+                    prefs.incognito = it
+                    rebuild()
+                })
+                sys.addView(toggleRow(s("Fiziksel klavye göstergesi", "Hardware key indicators"), prefs.hwMods) {
+                    prefs.hwMods = it
+                })
                 body.addView(section(s("SİSTEM", "SYSTEM"), sys))
+                body.addView(spaceView(4f))
+
+                val priv = vl()
+                val pill = tv(s("AĞ İZNİ YOK", "NO NETWORK PERMISSION"), 10f, pal.accent, mono = true, bold = true)
+                pill.gravity = Gravity.CENTER
+                pill.letterSpacing = 0.12f
+                pill.background = rounded(Themes.alpha(pal.accent, 18), 20f, Themes.alpha(pal.accent, 70), 1f)
+                val pillWrap = hl()
+                pillWrap.setPadding(0, dp(2f), 0, dp(6f))
+                pillWrap.addView(pill, LinearLayout.LayoutParams(dp(190f), dp(30f)))
+                priv.addView(pillWrap)
+                priv.addView(tv(
+                    s(
+                        "Gizli mod: öğrenme, pano ve öneriler kapalı.\nPano ömrü dolan kayıtlar kendiliğinden silinir.",
+                        "Private mode disables learning, clipboard and suggestions.\nExpired clipboard entries delete themselves.",
+                    ),
+                    10.5f, pal.muted, mono = false,
+                ))
+                body.addView(section(s("GİZLİLİK", "PRIVACY"), priv))
                 body.addView(spaceView(4f))
 
                 val maint = vl()
@@ -1255,24 +1670,84 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         return wrap
     }
 
+    private fun commandRow(
+        text: String,
+        onLongClick: (() -> Unit)? = null,
+        onClick: () -> Unit,
+    ): View {
+        val b = tv(text.replace("\n", " ⏎ "), 11f, pal.text, mono = true)
+        b.setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+        b.background = pressable(pal.surface, 8f, Themes.blend(pal.surface, pal.accent, 0.12f), pal.line)
+        b.maxLines = 2
+        b.ellipsize = TextUtils.TruncateAt.END
+        b.setOnClickListener {
+            onFeedback()
+            onClick()
+        }
+        if (onLongClick != null) {
+            b.setOnLongClickListener {
+                onFeedback()
+                onLongClick()
+                true
+            }
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(0, dp(2f), 0, dp(2f))
+        b.layoutParams = lp
+        return b
+    }
+
     private fun commandsPanel(): View {
         val root = vl()
-        root.addView(panelHeader(s("KOMUT", "COMMANDS")))
-        val tabs = HorizontalScrollView(this)
-        tabs.isHorizontalScrollBarEnabled = false
-        val tabRow = hl()
-        tabRow.setPadding(dp(6f), dp(2f), dp(6f), dp(4f))
-        for ((i, cat) in Data.commands.withIndex()) {
-            val c = chip(if (cat.glyph.isEmpty()) cat.name else "${cat.glyph} ${cat.name}", pal, i == cmdTab) {
-                cmdTab = i
+        val searching = cmdQuery.isNotEmpty()
+        root.addView(panelHeader(
+            if (searching) s("ARA: $cmdQuery", "SEARCH: $cmdQuery") else s("KOMUT", "COMMANDS"),
+            if (searching) "×" else "⌕",
+        ) {
+            if (searching) {
+                cmdQuery = ""
+                prompt = null
                 rebuild()
+            } else {
+                openPrompt(
+                    Prompt(s("ARA", "SEARCH"), "", s("komut ara", "search commands"), "search") { },
+                )
             }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30f))
-            lp.setMargins(dp(2f), 0, dp(2f), 0)
-            tabRow.addView(c, lp)
+        })
+
+        if (!searching) {
+            val tabs = HorizontalScrollView(this)
+            tabs.isHorizontalScrollBarEnabled = false
+            val tabRow = hl()
+            tabRow.setPadding(dp(6f), dp(2f), dp(6f), dp(4f))
+
+            fun addChip(text: String, id: Int) {
+                val c = chip(text, pal, cmdTab == id) {
+                    cmdTab = id
+                    rebuild()
+                }
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30f))
+                lp.setMargins(dp(2f), 0, dp(2f), 0)
+                tabRow.addView(c, lp)
+            }
+
+            val add = chip("＋", pal, false) {
+                openPrompt(Prompt(s("YENİ KOMUT", "NEW COMMAND"), "", s("komut metni", "command text"), "custom") { })
+            }
+            val lpx = LinearLayout.LayoutParams(dp(34f), dp(30f))
+            lpx.setMargins(dp(2f), 0, dp(2f), 0)
+            tabRow.addView(add, lpx)
+
+            addChip(s("SON", "RECENT"), CMD_RECENTS)
+            for ((i, cat) in Data.commands.withIndex()) {
+                addChip(if (cat.glyph.isEmpty()) cat.name else "${cat.glyph} ${cat.name}", i)
+            }
+            addChip(s("ARAÇ", "TOOLS"), CMD_TOOLS)
+            addChip(s("ÖZEL", "CUSTOM"), CMD_CUSTOM)
+            addChip(s("KISAYOL", "KEYS"), CMD_SHORTCUTS)
+            tabs.addView(tabRow)
+            root.addView(fadeWrap(tabs, dp(36f)))
         }
-        tabs.addView(tabRow)
-        root.addView(fadeWrap(tabs, dp(36f)))
 
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
@@ -1281,21 +1756,160 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val cat = Data.commands[cmdTab.coerceIn(0, Data.commands.lastIndex)]
-        for (cmd in cat.items) {
-            val b = tv(cmd.replace("\n", " ⏎ "), 11f, pal.text, mono = true)
-            b.setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
-            b.background = pressable(pal.surface, 8f, Themes.blend(pal.surface, pal.accent, 0.12f), pal.line)
-            b.maxLines = 2
-            b.ellipsize = TextUtils.TruncateAt.END
-            b.setOnClickListener {
+        if (searching) {
+            val q = cmdQuery.lowercase()
+            val hits = ArrayList<Pair<String, String>>()
+            for (cat in Data.commands) {
+                for (cmd in cat.items) {
+                    if (cmd.lowercase().contains(q) || cat.name.lowercase().contains(q)) {
+                        hits.add(cat.name to cmd)
+                    }
+                }
+            }
+            for (cmd in prefs.customCommands()) {
+                if (cmd.lowercase().contains(q)) hits.add(s("ÖZEL", "CUSTOM") to cmd)
+            }
+            for (tool in Tools.all) {
+                val label = if (prefs.uiLang == "tr") tool.tr else tool.en
+                if (label.lowercase().contains(q)) hits.add(s("ARAÇ", "TOOLS") to label)
+            }
+            if (hits.isEmpty()) {
+                list.addView(emptyHint(s("Eşleşme yok.", "No match.")))
+            } else {
+                for ((cat, cmd) in hits.take(60)) {
+                    val row = vl()
+                    row.addView(tv(cat.uppercase(), 8.5f, pal.accent, mono = true, bold = true).apply {
+                        letterSpacing = 0.12f
+                        setPadding(dp(10f), dp(6f), 0, 0)
+                    })
+                    row.addView(commandRow(cmd) { insertCommand(cmd) })
+                    list.addView(row)
+                }
+            }
+            return root
+        }
+
+        when (cmdTab) {
+            CMD_RECENTS -> {
+                val recents = prefs.recents()
+                if (recents.isEmpty()) {
+                    list.addView(emptyHint(s("Henüz komut kullanmadın.", "No commands used yet.")))
+                }
+                for (cmd in recents) list.addView(commandRow(cmd) { insertCommand(cmd) })
+            }
+            CMD_TOOLS -> {
+                list.addView(footer(s("Seçim varsa onu, yoksa panoyu kullanır.", "Uses the selection, or the clipboard.")))
+                for (tool in Tools.all) {
+                    val label = if (prefs.uiLang == "tr") tool.tr else tool.en
+                    list.addView(commandRow(label) { runTool(tool) })
+                }
+            }
+            CMD_CUSTOM -> {
+                val custom = prefs.customCommands()
+                if (custom.isEmpty()) {
+                    list.addView(emptyHint(s("＋ ile kendi komutunu ekle.\nUzun bas: sil.", "Add your own with ＋.\nLong-press: delete.")))
+                }
+                for (cmd in custom) {
+                    list.addView(commandRow(cmd, {
+                        prefs.removeCustomCommand(cmd)
+                        toast(s("Silindi", "Deleted"))
+                        rebuild()
+                    }) { insertCommand(cmd) })
+                }
+            }
+            CMD_SHORTCUTS -> {
+                for (sc in Data.shortcuts) {
+                    val desc = if (prefs.uiLang == "tr") sc.tr else sc.en
+                    list.addView(commandRow("${sc.keys}  ·  $desc") { })
+                }
+            }
+            else -> {
+                val cat = Data.commands[cmdTab.coerceIn(0, Data.commands.lastIndex)]
+                for (cmd in cat.items) list.addView(commandRow(cmd) { insertCommand(cmd) })
+            }
+        }
+        return root
+    }
+
+    private fun emptyHint(text: String): View = tv(text, 12f, pal.muted, mono = false).apply {
+        setPadding(dp(10f), dp(18f), dp(10f), dp(10f))
+    }
+
+    private fun footer(text: String): View = tv(text, 9.5f, Themes.alpha(pal.muted, 220), mono = true).apply {
+        setPadding(dp(10f), dp(2f), dp(4f), dp(6f))
+    }
+
+    private fun clipboardText(): String =
+        runCatching { cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() }.getOrNull().orEmpty()
+
+    private fun runTool(tool: Tools.Tool) {
+        val ic = currentInputConnection ?: return
+        val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+        val src = if (!selected.isNullOrEmpty()) selected else clipboardText()
+        val out = Tools.run(tool.id, src)
+        if (selected.isNullOrEmpty()) commitTextDirect(out) else ic.commitText(out, 1)
+        lastWord = ""
+        refreshSuggestions()
+        showPanel(0)
+    }
+
+    private fun macrosPanel(): View {
+        val root = vl()
+        root.addView(panelHeader(
+            s("MAKRO", "MACROS"),
+            if (recording) s("■ DUR", "■ STOP") else s("● KAYDET", "● RECORD"),
+        ) {
+            if (recording) stopRecording() else startRecording()
+        })
+
+        val scroll = ScrollView(this)
+        scroll.isVerticalScrollBarEnabled = false
+        val list = vl()
+        list.setPadding(dp(6f), dp(2f), dp(6f), dp(10f))
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        if (recording) {
+            list.addView(footer(
+                s("● Kayıt açık. Tuşlara bas, sonra ■ DUR.",
+                    "● Recording. Type your keys, then ■ STOP."),
+            ))
+        }
+        if (macros.items.isEmpty()) {
+            list.addView(emptyHint(
+                s("Kaydet → tuşlara bas → dur → isim ver.",
+                    "Record → press keys → stop → name it."),
+            ))
+        }
+        for ((name, body) in macros.items) {
+            val row = vl()
+            val preview = body.replace("{ENTER}", " ⏎ ").replace("{TAB}", " ⇥ ")
+            val head = tv(name, 12f, pal.text, mono = false, bold = true)
+            head.setPadding(dp(10f), dp(8f), dp(10f), dp(0f))
+            val sub = tv(preview, 10f, Themes.alpha(pal.muted, 230), mono = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(10f), dp(2f), dp(10f), dp(8f))
+            }
+            row.addView(head)
+            row.addView(sub)
+            row.background = pressable(pal.surface, 8f, Themes.blend(pal.surface, pal.accent, 0.12f), pal.line)
+            row.setOnClickListener {
                 onFeedback()
-                insertCommand(cmd)
+                runMacro(name)
+            }
+            row.setOnLongClickListener {
+                onFeedback()
+                macros.remove(name)
+                toast(s("Makro silindi", "Macro deleted"))
+                rebuild()
+                true
             }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             lp.setMargins(0, dp(2f), 0, dp(2f))
-            list.addView(b, lp)
+            list.addView(row, lp)
         }
+        list.addView(footer(s("Dokun: çalıştır · Uzun bas: sil", "Tap: run · Long-press: delete")))
         return root
     }
 
@@ -1479,7 +2093,247 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             val left = clean.length - marker
             repeat(left.coerceAtMost(80)) { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)) }
         }
+        prefs.addRecent(cmd)
         lastWord = ""
+        showPanel(0)
+    }
+
+    // ------------------------------------------------------------------ prompt
+
+    private fun openPrompt(p: Prompt) {
+        prompt = p
+        rebuild()
+    }
+
+    private fun promptBar(p: Prompt): View {
+        val bar = hl()
+        bar.setPadding(dp(8f), dp(4f), dp(6f), dp(4f))
+        bar.background = rounded(pal.surface, 0f)
+        val title = tv(p.title, 8.5f, pal.accent, mono = true, bold = true).apply {
+            letterSpacing = 0.14f
+        }
+        bar.addView(title, LinearLayout.LayoutParams(dp(74f), ViewGroup.LayoutParams.MATCH_PARENT))
+        val value = tv(
+            if (p.buffer.isEmpty()) p.hint else p.buffer + "▌",
+            if (p.buffer.isEmpty()) 11f else 12.5f,
+            if (p.buffer.isEmpty()) Themes.alpha(pal.muted, 200) else pal.text,
+            mono = true,
+        ).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.START
+            setPadding(dp(4f), 0, dp(4f), 0)
+        }
+        bar.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        val ok = tv("↵", 15f, pal.onAccent, mono = true, bold = true)
+        ok.gravity = Gravity.CENTER
+        ok.contentDescription = s("Tamam", "OK")
+        ok.background = pressable(pal.accent, 8f, Themes.blend(pal.accent, pal.text, 0.12f))
+        ok.setOnClickListener { onFeedback(); confirmPrompt(p) }
+        bar.addView(ok, LinearLayout.LayoutParams(dp(40f), dp(34f)))
+        val cancel = tv("×", 17f, pal.muted, mono = true)
+        cancel.gravity = Gravity.CENTER
+        cancel.contentDescription = s("Vazgeç", "Cancel")
+        cancel.background = pressable(0x00000000, 8f, Themes.alpha(pal.text, 18))
+        cancel.setOnClickListener { onFeedback(); cancelPrompt() }
+        bar.addView(cancel, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+        return bar
+    }
+
+    private fun promptKey(p: Prompt, key: Key) {
+        when (key.kind) {
+            KeyKind.CHAR -> {
+                var c = key.label
+                if (shift || caps) c = applyShift(c)
+                p.buffer += c
+                resetShift()
+                onPromptChanged(p)
+            }
+            KeyKind.SPACE -> {
+                p.buffer += " "
+                onPromptChanged(p)
+            }
+            KeyKind.BACKSPACE -> {
+                if (p.buffer.isNotEmpty()) p.buffer = p.buffer.dropLast(1)
+                onPromptChanged(p)
+            }
+            KeyKind.ENTER -> confirmPrompt(p)
+            KeyKind.ACTION -> if (key.code == KeyEvent.KEYCODE_ESCAPE) cancelPrompt()
+            KeyKind.CUSTOM -> if (key.cmd == "tool:next") {
+                toolPage = (toolPage + 1) % Layouts.TOOL_PAGES
+                refreshRows()
+            }
+            else -> Unit
+        }
+    }
+
+    private fun onPromptChanged(p: Prompt) {
+        if (p.mode == "search") {
+            cmdQuery = p.buffer
+        }
+        rebuild()
+    }
+
+    private fun confirmPrompt(p: Prompt) {
+        when (p.mode) {
+            "search" -> {
+                prompt = null
+                rebuild()
+            }
+            "macro" -> {
+                val name = p.buffer.trim().ifEmpty { macros.suggestName(macroBuffer.toString()) }
+                val saved = macros.save(name, macroBuffer.toString())
+                prompt = null
+                macroBuffer.setLength(0)
+                toast(if (saved) s("Makro kaydedildi: $name", "Macro saved: $name") else s("Kaydedilemedi", "Not saved"))
+                rebuild()
+            }
+            "custom" -> {
+                val cmd = p.buffer.trim()
+                if (cmd.isNotEmpty()) {
+                    prefs.addCustomCommand(cmd)
+                    cmdTab = CMD_CUSTOM
+                    toast(s("Komut eklendi", "Command added"))
+                }
+                prompt = null
+                rebuild()
+            }
+            else -> {
+                prompt = null
+                rebuild()
+            }
+        }
+    }
+
+    private fun cancelPrompt() {
+        val wasSearch = prompt?.mode == "search"
+        prompt = null
+        if (wasSearch) cmdQuery = ""
+        rebuild()
+    }
+
+    // ------------------------------------------------------------------ macros
+
+    private fun startRecording() {
+        recording = true
+        macroBuffer.setLength(0)
+        onFeedback()
+        showPanel(0)
+        toast(s("Kayıt başladı · durmak için ● REC", "Recording · tap ● REC to stop"))
+    }
+
+    private fun stopRecording() {
+        recording = false
+        if (macroBuffer.isEmpty()) {
+            toast(s("Boş makro kaydedilmedi", "Empty macro not saved"))
+            rebuild()
+            return
+        }
+        val suggested = macros.suggestName(macroBuffer.toString())
+        prompt = Prompt(s("MAKRO ADI", "MACRO NAME"), suggested, s("isim", "name"), "macro") { }
+        rebuild()
+    }
+
+    /** Records the key that is about to be executed, in macro token form. */
+    private fun recordKey(key: Key) {
+        when (key.kind) {
+            KeyKind.CHAR -> {
+                if (ctrl || alt) {
+                    val mod = if (ctrl && alt) "CTRL+ALT" else if (ctrl) "CTRL" else "ALT"
+                    macroBuffer.append("{$mod+${key.label.uppercase()}}")
+                } else {
+                    macroBuffer.append(if (shift || caps) applyShift(key.label) else key.label)
+                }
+            }
+            KeyKind.SPACE -> macroBuffer.append(' ')
+            KeyKind.ENTER -> macroBuffer.append("{ENTER}")
+            KeyKind.BACKSPACE -> macroBuffer.append("{BACKSPACE}")
+            KeyKind.ACTION -> when (key.code) {
+                KeyEvent.KEYCODE_TAB -> macroBuffer.append("{TAB}")
+                KeyEvent.KEYCODE_ESCAPE -> macroBuffer.append("{ESC}")
+                KeyEvent.KEYCODE_FORWARD_DEL -> macroBuffer.append("{DEL}")
+                KeyEvent.KEYCODE_DPAD_LEFT -> macroBuffer.append("{LEFT}")
+                KeyEvent.KEYCODE_DPAD_RIGHT -> macroBuffer.append("{RIGHT}")
+                KeyEvent.KEYCODE_DPAD_UP -> macroBuffer.append("{UP}")
+                KeyEvent.KEYCODE_DPAD_DOWN -> macroBuffer.append("{DOWN}")
+                KeyEvent.KEYCODE_MOVE_HOME -> macroBuffer.append("{HOME}")
+                KeyEvent.KEYCODE_MOVE_END -> macroBuffer.append("{END}")
+                else -> if (key.metaCtrl && key.code >= KeyEvent.KEYCODE_A && key.code <= KeyEvent.KEYCODE_Z) {
+                    macroBuffer.append("{CTRL+${('A' + (key.code - KeyEvent.KEYCODE_A))}}")
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun tokenKeyCode(token: String): Int? = when (token) {
+        "ENTER" -> KeyEvent.KEYCODE_ENTER
+        "TAB" -> KeyEvent.KEYCODE_TAB
+        "ESC" -> KeyEvent.KEYCODE_ESCAPE
+        "BACKSPACE" -> KeyEvent.KEYCODE_DEL
+        "DEL" -> KeyEvent.KEYCODE_FORWARD_DEL
+        "LEFT" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
+        "UP" -> KeyEvent.KEYCODE_DPAD_UP
+        "DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
+        "HOME" -> KeyEvent.KEYCODE_MOVE_HOME
+        "END" -> KeyEvent.KEYCODE_MOVE_END
+        "PGUP" -> KeyEvent.KEYCODE_PAGE_UP
+        "PGDN" -> KeyEvent.KEYCODE_PAGE_DOWN
+        else -> null
+    }
+
+    private fun runMacro(name: String) {
+        val body = macros.items[name] ?: return
+        val ic = currentInputConnection ?: return
+        finishComposing()
+        val text = StringBuilder()
+        fun flush() {
+            if (text.isNotEmpty()) {
+                ic.commitText(text.toString(), 1)
+                text.setLength(0)
+            }
+        }
+        var i = 0
+        while (i < body.length) {
+            val c = body[i]
+            if (c == '{') {
+                val end = body.indexOf('}', i)
+                if (end > i) {
+                    val token = body.substring(i + 1, end).uppercase()
+                    val code = tokenKeyCode(token)
+                    when {
+                        code != null -> {
+                            flush()
+                            sendKey(code)
+                        }
+                        token.startsWith("CTRL+") || token.startsWith("ALT+") || token.startsWith("CTRL+ALT+") -> {
+                            flush()
+                            val mods = token.substringBeforeLast('+')
+                            val ch = token.substringAfterLast('+').firstOrNull() ?: ' '
+                            var meta = 0
+                            if (mods.contains("CTRL")) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+                            if (mods.contains("ALT")) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+                            val map = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+                            val ev = map.getEvents(charArrayOf(ch.lowercaseChar())).orEmpty()
+                            for (e in ev) {
+                                val t = SystemClock.uptimeMillis()
+                                ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, e.keyCode, 0, meta or e.metaState))
+                                ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, e.keyCode, 0, meta or e.metaState))
+                            }
+                        }
+                        token == "SPACE" -> text.append(' ')
+                        else -> text.append('{').append(body.substring(i + 1, end)).append('}')
+                    }
+                    i = end + 1
+                    continue
+                }
+            }
+            text.append(c)
+            i++
+        }
+        flush()
+        lastWord = ""
+        refreshSuggestions()
         showPanel(0)
     }
 

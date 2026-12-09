@@ -2239,7 +2239,7 @@ class MainActivity : Activity() {
 
         val clipObj = JSONObject()
         val store = ClipboardStore(this, prefs)
-        clipObj.put("items", JSONArray(store.items))
+        clipObj.put("items", JSONArray(store.items()))
         clipObj.put("pins", JSONArray(store.pins))
         root.put("clipboard", clipObj)
         return root.toString(2)

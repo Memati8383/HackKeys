@@ -46,6 +46,28 @@ object Data {
         "\"" to listOf("“", "”", "„"),
         "(" to listOf("[", "{"),
         ")" to listOf("]", "}"),
+        "[" to listOf("{", "("),
+        "]" to listOf("}", ")"),
+        "{" to listOf("["),
+        "}" to listOf("]"),
+        "<" to listOf("‹", "«"),
+        ">" to listOf("›", "»"),
+        "\\" to listOf("|", "&"),
+        "|" to listOf("¦", "&"),
+        "`" to listOf("~", "'"),
+        "~" to listOf("`"),
+        "=" to listOf("+", "≠"),
+        "+" to listOf("="),
+        "*" to listOf("×", "•"),
+        "@" to listOf("©"),
+        "#" to listOf("№"),
+        "$" to listOf("€", "£", "₺"),
+        "%" to listOf("‰"),
+        "&" to listOf("|"),
+        ":" to listOf(";"),
+        ";" to listOf(":"),
+        "_" to listOf("-"),
+        "^" to listOf("~"),
     )
 
     val trWords = """
@@ -220,6 +242,28 @@ object Data {
             "🔴", "🟠", "🟡", "🟢", "🔵", "🟣", "⚫", "⚪", "🔺", "🔻", "🔶", "🔷",
             "♻️", "🔱", "⚛️", "☮️", "✡️", "☯️", "♾️", "💠", "🔘", "🔳", "🔲", "©️",
         )),
+    )
+
+    data class Shortcut(val keys: String, val tr: String, val en: String)
+
+    /** Reference card shown in the command panel and the docs. */
+    val shortcuts: List<Shortcut> = listOf(
+        Shortcut("Ctrl C", "Kopyala / kesintiyi durdur", "Copy / interrupt"),
+        Shortcut("Ctrl V", "Yapıştır", "Paste"),
+        Shortcut("Ctrl X", "Kes", "Cut"),
+        Shortcut("Ctrl A", "Tümünü seç", "Select all"),
+        Shortcut("Ctrl Z", "Geri al", "Undo"),
+        Shortcut("Ctrl Y", "Yinele", "Redo"),
+        Shortcut("Ctrl R", "Geçmişte ara (shell)", "Search history (shell)"),
+        Shortcut("Ctrl L", "Ekranı temizle", "Clear screen"),
+        Shortcut("Ctrl U", "Satırı sil", "Kill line"),
+        Shortcut("Ctrl W", "Kelime sil", "Delete word"),
+        Shortcut("Ctrl D", "Dosya sonu / çık", "EOF / exit"),
+        Shortcut("Ctrl ←/→", "Kelime atla", "Jump by word"),
+        Shortcut("Shift ←/→", "Seç", "Select"),
+        Shortcut("Alt ←/→", "Kelime atla", "Jump by word"),
+        Shortcut("Tab / ⇧Tab", "Girinti ekle / kaldır", "Indent / dedent"),
+        Shortcut("Esc", "İptal / vi modu", "Cancel / vi mode"),
     )
 
     val defaultSnippets: List<String> = listOf(

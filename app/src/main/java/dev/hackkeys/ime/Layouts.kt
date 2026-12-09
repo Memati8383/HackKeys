@@ -10,6 +10,12 @@ object Layouts {
     const val LAYER_SYMBOLS = 1
     const val LAYER_FN = 2
 
+    /** Pages of the always-visible tool row. */
+    const val TOOL_SHELL = 0
+    const val TOOL_CODE = 1
+    const val TOOL_EDIT = 2
+    const val TOOL_PAGES = 3
+
     fun rows(
         layer: Int,
         turkish: Boolean,
@@ -18,6 +24,7 @@ object Layouts {
         hintDigits: Boolean,
         terminal: Boolean,
         showTopRow: Boolean,
+        toolPage: Int,
         showCursorRow: Boolean,
         numeric: Boolean,
     ): List<List<Key>> {
@@ -26,7 +33,7 @@ object Layouts {
         val out = ArrayList<List<Key>>(8)
 
         if (showCursorRow) out.add(cursorRow())
-        if (showTopRow) out.add(terminalRow())
+        if (showTopRow) out.add(toolRow(toolPage))
 
         if (numberRow && layer != LAYER_FN) {
             out.add(numberKeyRow(layer == LAYER_SYMBOLS))
@@ -34,12 +41,64 @@ object Layouts {
 
         when (layer) {
             LAYER_LETTERS -> out.addAll(letterRows(turkish, compact, hintDigits && !numberRow))
-            LAYER_SYMBOLS -> out.addAll(symbolRows(compact, numberRow))
+            LAYER_SYMBOLS -> out.addAll(symbolRows(numberRow))
             else -> out.addAll(fnRows())
         }
 
         out.add(bottomRow(layer, compact))
         return out
+    }
+
+    private fun toolName(page: Int): String = when (page % TOOL_PAGES) {
+        TOOL_SHELL -> "SHELL"
+        TOOL_CODE -> "CODE"
+        else -> "EDIT"
+    }
+
+    /**
+     * One row that covers what a physical keyboard gives you: shell control keys,
+     * coding punctuation or text-editing primitives. Tap the first key to page.
+     */
+    private fun toolRow(page: Int): List<Key> {
+        val row = ArrayList<Key>(13)
+        row.add(Keys.custom(toolName(page), "tool:next", 1.25f))
+        when (page % TOOL_PAGES) {
+            TOOL_SHELL -> {
+                row.add(Keys.action("Esc", KeyEvent.KEYCODE_ESCAPE))
+                row.add(Keys.action("Tab", KeyEvent.KEYCODE_TAB))
+                row.add(Keys.mod("Ctrl", KeyKind.CTRL, 1.1f))
+                row.add(Keys.mod("Alt", KeyKind.ALT, 1.1f))
+                row.add(Keys.ch('/'))
+                row.add(Keys.ch('|'))
+                row.add(Keys.ch('-'))
+                row.add(Keys.ch('_'))
+                row.add(Keys.action("←", KeyEvent.KEYCODE_DPAD_LEFT, true))
+                row.add(Keys.action("↑", KeyEvent.KEYCODE_DPAD_UP, true))
+                row.add(Keys.action("↓", KeyEvent.KEYCODE_DPAD_DOWN, true))
+                row.add(Keys.action("→", KeyEvent.KEYCODE_DPAD_RIGHT, true))
+            }
+            TOOL_CODE -> {
+                val src = "()[]{}<>`~\\|"
+                for (c in src) {
+                    row.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
+                }
+            }
+            else -> {
+                row.add(Keys.action("Home", KeyEvent.KEYCODE_MOVE_HOME))
+                row.add(Keys.action("End", KeyEvent.KEYCODE_MOVE_END))
+                row.add(Keys.action("PgUp", KeyEvent.KEYCODE_PAGE_UP))
+                row.add(Keys.action("PgDn", KeyEvent.KEYCODE_PAGE_DOWN))
+                row.add(Keys.action("Del", KeyEvent.KEYCODE_FORWARD_DEL, true))
+                row.add(Keys.action("Ins", KeyEvent.KEYCODE_INSERT))
+                row.add(Keys.custom("⇥", "indent"))
+                row.add(Keys.custom("⇤", "dedent"))
+                row.add(Keys.ctrl("^C", KeyEvent.KEYCODE_C))
+                row.add(Keys.ctrl("^D", KeyEvent.KEYCODE_D))
+                row.add(Keys.ctrl("^Z", KeyEvent.KEYCODE_Z))
+                row.add(Keys.ctrl("^R", KeyEvent.KEYCODE_R))
+            }
+        }
+        return row
     }
 
     private fun cursorRow(): List<Key> = listOf(
@@ -51,21 +110,6 @@ object Layouts {
         Keys.action("⇲", KeyEvent.KEYCODE_MOVE_END),
         Keys.action("⇞", KeyEvent.KEYCODE_PAGE_UP),
         Keys.action("⇟", KeyEvent.KEYCODE_PAGE_DOWN),
-    )
-
-    private fun terminalRow(): List<Key> = listOf(
-        Keys.action("Esc", KeyEvent.KEYCODE_ESCAPE),
-        Keys.action("Tab", KeyEvent.KEYCODE_TAB),
-        Keys.mod("Ctrl", KeyKind.CTRL, 1.2f),
-        Keys.mod("Alt", KeyKind.ALT, 1.2f),
-        Keys.str("/"),
-        Keys.str("|"),
-        Keys.str("-"),
-        Keys.str("_"),
-        Keys.action("←", KeyEvent.KEYCODE_DPAD_LEFT, true),
-        Keys.action("↑", KeyEvent.KEYCODE_DPAD_UP, true),
-        Keys.action("↓", KeyEvent.KEYCODE_DPAD_DOWN, true),
-        Keys.action("→", KeyEvent.KEYCODE_DPAD_RIGHT, true),
     )
 
     private fun numberKeyRow(symbols: Boolean): List<Key> {
@@ -112,30 +156,47 @@ object Layouts {
         return out
     }
 
-    private fun symbolRows(compact: Boolean, numberRow: Boolean): List<List<Key>> {
-        val out = ArrayList<List<Key>>(3)
-        val r1 = ArrayList<Key>()
-        val src1 = if (numberRow) "[]{}<>\\|;:\"" else "1234567890"
-        for (c in src1) r1.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
-        out.add(r1)
+    /**
+     * Four rows so every printable ASCII character is one tap away: digits,
+     * brackets, operators and punctuation. Long-press still offers the variants
+     * from [Data.symbolAlts].
+     */
+    private fun symbolRows(numberRow: Boolean): List<List<Key>> {
+        val out = ArrayList<List<Key>>(4)
+        if (!numberRow) {
+            val digits = ArrayList<Key>(10)
+            for ((i, c) in "1234567890".withIndex()) {
+                digits.add(Keys.ch(c, "!@#$%^&*()"[i].toString()))
+            }
+            out.add(digits)
+        }
 
-        val r2 = ArrayList<Key>()
-        if (compact) r2.add(Keys.gap())
-        for (c in "@#$%&-+()/") r2.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
-        if (compact) r2.add(Keys.gap())
-        out.add(r2)
+        val brackets = ArrayList<Key>(10)
+        for (c in "()[]{}<>\\|") {
+            brackets.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
+        }
+        out.add(brackets)
 
-        val r3 = ArrayList<Key>()
-        r3.add(Keys.shift())
-        for (c in "*\"':;!?") r3.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
-        r3.add(Keys.backspace())
-        out.add(r3)
+        val ops = ArrayList<Key>(10)
+        for (c in "@#$%&*=+-/") {
+            ops.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
+        }
+        out.add(ops)
+
+        val punct = ArrayList<Key>(11)
+        punct.add(Keys.shift())
+        for (c in "\"':;!?_~^") {
+            punct.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
+        }
+        punct.add(Keys.backspace())
+        out.add(punct)
         return out
     }
 
     private fun fnRows(): List<List<Key>> {
         val r1 = ArrayList<Key>()
         for (i in 0 until 12) r1.add(Keys.action("F${i + 1}", KeyEvent.KEYCODE_F1 + i))
+
         val r2 = listOf(
             Keys.action("Home", KeyEvent.KEYCODE_MOVE_HOME),
             Keys.action("End", KeyEvent.KEYCODE_MOVE_END),
@@ -143,7 +204,10 @@ object Layouts {
             Keys.action("PgDn", KeyEvent.KEYCODE_PAGE_DOWN),
             Keys.action("Ins", KeyEvent.KEYCODE_INSERT),
             Keys.action("Del", KeyEvent.KEYCODE_FORWARD_DEL, true),
+            Keys.custom("⇥", "indent"),
+            Keys.custom("⇤", "dedent"),
         )
+
         val r3 = ArrayList<Key>()
         r3.add(Keys.ctrl("^C", KeyEvent.KEYCODE_C))
         r3.add(Keys.ctrl("^D", KeyEvent.KEYCODE_D))
@@ -156,7 +220,20 @@ object Layouts {
         r3.add(Keys.ctrl("^W", KeyEvent.KEYCODE_W))
         r3.add(Keys.ctrl("^X", KeyEvent.KEYCODE_X))
         r3.add(Keys.backspace())
-        return listOf(r1, r2, r3)
+
+        val r4 = listOf(
+            Keys.custom("⧉", "dup"),
+            Keys.custom("//", "comment"),
+            Keys.ch('`'),
+            Keys.ch('~'),
+            Keys.ch('\\'),
+            Keys.ch('|'),
+            Keys.ch('&'),
+            Keys.ch('$'),
+            Keys.ch('['),
+            Keys.ch('{'),
+        )
+        return listOf(r1, r2, r3, r4)
     }
 
     private fun bottomRow(layer: Int, compact: Boolean): List<Key> {

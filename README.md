@@ -6,14 +6,14 @@
 
 [![Android CI](https://github.com/Memati8383/HackKeys/actions/workflows/android.yml/badge.svg)](https://github.com/Memati8383/HackKeys/actions/workflows/android.yml)
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-c8ff5e)](LICENSE)
-[![Sürüm](https://img.shields.io/badge/sürüm-5.2.0-6ee7f9)](https://github.com/Memati8383/HackKeys/releases)
+[![Sürüm](https://img.shields.io/badge/sürüm-5.3.0-6ee7f9)](https://github.com/Memati8383/HackKeys/releases)
 [![minSdk](https://img.shields.io/badge/minSdk-26-3ddc84)](https://developer.android.com/about/versions/oreo)
 [![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)](https://developer.android.com/about/versions/15)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7f52ff)](https://kotlinlang.org)
 
 <img src="docs/demo.gif" width="300" alt="HackKeys demo: yazma, öneriler, katmanlar, paneller ve ayarlar" />
 
-[17 saniyelik demo (MP4)](docs/demo.mp4) · gerçek cihaz kaydı (720 × 1560, sessiz)
+[Güncel demo (MP4)](docs/demo.mp4) · gerçek cihaz kaydı (720 × 1560, sessiz)
 
 </div>
 
@@ -26,9 +26,16 @@ engel oluyor: `Esc` yok, `Ctrl` yok, `Tab` yok, ok tuşları yok. HackKeys bunun
 için yazıldı:
 
 - **Terminal katmanı**: `Esc`, `Tab`, `Ctrl`, `Alt`, `|`, `/`, `-`, `_`, oklar.
+- **Gerçek kısayollar**: `Ctrl`/`Alt`/`Shift` kilitleyip harfe basınca uygulamaya
+  gerçek `Ctrl+C`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+A`, `Ctrl+←` gibi tuş olayları gider.
+- **Geliştirici katmanları**: araç satırında `SHELL` · `CODE` · `EDIT` sayfaları;
 - **FN katmanı**: `F1–F12`, `Home/End/PgUp/PgDn`, `Ins/Del`, hazır `^C ^D ^Z ^L`…
+- **Komut paleti**: arama, son kullanılanlar, çevrimdışı araçlar ve kendi komutların.
+- **Makrolar**: tuş dizisini kaydet, ad ver, tek dokunuşla oynat.
+- **Çevrimdışı araçlar**: base64, SHA-256/MD5, UUID, Unix saat, JSON, JWT.
 - **Komut paneli**: Termux, Bash, Git, Python, JS, SSH, SQL ve Docker için
   imleç konumlu hazır komutlar.
+- **Gizlilik**: pano ömrü, gizli mod, ağ izni yok.
 - **Ağ izni yok**: Klavye çekirdeği hiçbir veri göndermez; sözlük, öğrenme,
   pano ve kısayollar cihazda kalır.
 
@@ -40,13 +47,19 @@ Debug APK yaklaşık **1 MB**, R8 ile küçültülmüş release APK yaklaşık *
 | Alan | Ne var? |
 | --- | --- |
 | **Düzen** | QWERTY ve Türkçe Q; kompakt ve ayrı sayı satırı; tek el (sol/sağ) |
-| **Katmanlar** | Harf → `?123` sembol → `FN` (F1–F12, Ctrl kombinasyonları, oklar) |
-| **Terminal** | `Esc`, `Tab`, `Ctrl`, `Alt`, `|`, `/`, `-`, `_`, ok tuşları; otomatik algılama |
+| **Katmanlar** | Harf → `?123` (tam ASCII) → `FN` (F1–F12, Ctrl kombinasyonları, oklar) |
+| **Araç satırı** | `SHELL` · `CODE` · `EDIT` sayfaları: Esc/Tab/oklar, tüm parantezler, `^C ^D ^Z ^R`, girinti/çoğalt/yorumla |
+| **Kısayollar** | Gerçek `Ctrl`/`Alt`/`Shift` kombinasyonları; metin alanında seç/kopyala/yapıştır/geri al, terminalde ham tuş |
+| **Terminal** | `Esc`, `Tab`, `Ctrl`, `Alt`, `|`, `/`, `-`, `_`, ok tuşları; otomatik algılama, ham tuş modu |
 | **Yazma** | Kaydırarak yazma, kelime önerileri, bigram tahmini, temkinli otomatik düzeltme |
+| **Kod yazma** | Parantez/tırnak eşleme, boş çifti tek tuşla silme, girintiyi koru, seçimi parantezle sarma |
+| **Makrolar** | Tuş dizisi kaydı (`{ENTER}`, `{CTRL+C}`…), otomatik isim, tek dokunuşla oynatma |
+| **Komut paleti** | Arama, son kullanılanlar, 8 kategori, özel komutlar, kısayol kartı |
+| **Araçlar** | base64, SHA-256/MD5, UUID, Unix saat, JSON düzenle, JWT çöz — hepsi çevrimdışı |
 | **Aksan** | Tuşu basılı tutunca aksan/alternatif popup'ı (Türkçe `ğ ü ö ş ç` dahil) |
 | **Jestler** | Boşlukta kaydır → imleç; sil tuşunu sola kaydır → son kelimeyi sil |
-| **Pano** | Son 40 kopya, sabitleme, tek dokunuşla yapıştırma; geçmiş kapatılabilir |
-| **Komutlar** | 8 kategori; `¦` imleç işaretiyle komutu imlecin istediği yere yazma |
+| **Pano** | Son 40 kopya, sabitleme, tek dokunuşla yapıştırma; TTL ve gizli mod |
+| **Gizlilik** | Pano ömrü (5 dk / 1 sa / 1 gün), gizli mod, `INTERNET` izni yok |
 | **Emoji** | 6 grup, 200'den fazla emoji |
 | **Ses** | Sistem tanıyıcısı, TR / EN-US / EN-GB, canlı dalga formu |
 | **Görünüm** | 8 tema, 8 vurgu seçeneği, tuş yüksekliği/aralığı/köşe/yazı ölçeği |
@@ -90,8 +103,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Windows'ta `./gradlew` yerine `gradlew.bat` kullanın.
 
-> **Sürüm notu:** `v5.2.0` imzalı ve küçültülmüş release APK'sını içerir.
-> Daha eski `v5.0.0` paketi ilk debug önizlemesiydi.
+> **Sürüm notu:** `v5.3.0` gerçek değiştirici kombinasyonları, geliştirici araç
+> satırı, komut paleti araması, makrolar, çevrimdışı araçlar ve pano gizliliği
+> ekler. `v5.2.0` imzalı ve küçültülmüş release APK'sını içerir.
 
 ### Klavyeyi aç
 
@@ -107,17 +121,25 @@ Ayrıntılı adımlar: **[Kurulum](docs/KURULUM.md)**.
 
 | Hareket | Sonuç |
 | --- | --- |
+| Araç satırının ilk tuşu | `SHELL` → `CODE` → `EDIT` sayfalarını gezer |
+| `Ctrl` + `C/V/X/A/Z/Y` | Metin alanında kopyala/yapıştır/kes/tümünü seç/geri al/yinele |
+| `Ctrl` + ok | Kelime kelime git (terminalde `Alt` ile aynı) |
+| `Ctrl` + `⌫` | Önceki kelimeyi sil |
+| Araç satırı `⇥` / `⇤` | Girinti ekle / kaldır |
+| `SHELL` sayfası | `Esc`, `Tab`, `Ctrl`, `Alt`, `/ | - _`, oklar |
+| `CODE` sayfası | `( ) [ ] { } < > ~ \ |` tek dokunuşta |
+| `EDIT` sayfası | `Home/End/PgUp/PgDn/Ins/Del`, `⧉` satırı çoğalt, `//` yorumla, `^C ^D ^Z ^R` |
+| `FN` | F1–F12, navigasyon, `^C … ^X`, `⧉ //` ve sembol yedeği |
+| `(` `[` `{` `"` | Yanına kapanışı ekler, imleci içine alır; seçim varsa seçimi sarar |
 | Boşluk tuşunda kaydır | İmleci harf harf gezdir |
 | Boşluğa basılı tut | QWERTY ↔ Türkçe Q düzenini değiştir |
 | Sil tuşunu sola kaydır | Son kelimeyi sil |
 | Bir tuşu basılı tut | Aksanlı/alternatif karakter popup'ı |
 | Boşluğa çift dokun | Nokta ve boşluk (`. `) |
 | Öneriye dokun | Öneriyi ve ardından boşluğu yaz |
-| `?123` | Sembol katmanı |
-| `FN` | F1–F12, Ctrl kombinasyonları, Home/End/PgUp/PgDn, Del |
-| `Ctrl` + harf | Control kombinasyonu (ör. `Ctrl+C`) |
-| Pano satırına dokun / uzun bas | Yapıştır / sabitle |
-| Araç çubuğu | Ayarlar · Pano · Komut · Emoji · Ses · Tek el |
+| `?123` | Tam ASCII sembol katmanı (4 satır) |
+| Araç çubuğu | Ayarlar · Pano · Komut · Makrolar · Emoji · Ses · Tek el |
+| Durum çipi (`⌃ ⇧ ● REC GİZLİ`) | Açık değiştiricileri ve kaydı gösterir; kayıtta durdurur |
 
 Katmanlar, paneller ve tüm ayarlar: **[Kullanım kılavuzu](docs/KULLANIM.md)**.
 
@@ -153,16 +175,19 @@ flowchart LR
     I --> T[TextEngine<br/>sözlük + bigram]
     I --> CB[ClipboardStore]
     I --> SN[SnippetStore]
+    I --> MC[Macros]
+    I --> TL[Tools]
     T --> W[(hackkeys_words)]
     CB --> CL[(hackkeys_clip)]
     SN --> SP[(hackkeys_snippets)]
+    MC --> MP[(hackkeys_macros)]
 ```
 
 - **Tek `Canvas`**: tuş başına View yok; düz view ağacı, düşük jank.
 - **Katman ayrımı**: `Layouts` (saf veri) → `Keys` → `KeyCanvas` (çizim/jest) →
   `HackIme` (giriş) → `TextEngine` (yerel dil motoru).
-- **18 Kotlin dosyası**, yaklaşık **5.400 satır** uygulama kodu; 3 test dosyası.
-- Sözlük, bigram, otomatik düzeltme ve glide tamamen cihazda çalışır.
+- **24 Kotlin dosyası**, yaklaşık **7.500 satır** uygulama kodu; 3 test dosyası.
+- Sözlük, bigram, otomatik düzeltme, glide, makrolar ve araçlar tamamen cihazda çalışır.
 
 Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
 
@@ -183,6 +208,7 @@ ve imzalı release adımları: **[Geliştirme](docs/GELISTIRME.md)**.
 | --- | --- |
 | **[Kurulum](docs/KURULUM.md)** | APK, klavyeyi etkinleştirme, izinler, güncelleme |
 | **[Kullanım](docs/KULLANIM.md)** | Katmanlar, jestler, paneller, ayarlar, yedekleme |
+| **[Kısayollar](docs/KISAYOLLAR.md)** | Tek sayfalık kısayol kartları: Ctrl/Alt, araç satırı, FN, makro token'ları |
 | **[Gizlilik](docs/GIZLILIK.md)** | Veri modeli, izinler, yedekleme, ses tanıma |
 | **[Mimari](docs/MIMARI.md)** | Modüller, veri akışı, depolama, performans, erişilebilirlik |
 | **[Geliştirme](docs/GELISTIRME.md)** | Derleme, test, lint, CI, release, katkı |

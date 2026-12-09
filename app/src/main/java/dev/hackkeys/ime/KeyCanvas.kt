@@ -206,7 +206,8 @@ class KeyCanvas @JvmOverloads constructor(
 
     private fun keyFill(key: Key): Int = when (key.kind) {
         KeyKind.ENTER -> palette.accent
-        KeyKind.SHIFT, KeyKind.CTRL, KeyKind.ALT, KeyKind.ACTION, KeyKind.BACKSPACE, KeyKind.EMOJI -> palette.keyFn
+        KeyKind.SHIFT, KeyKind.CTRL, KeyKind.ALT, KeyKind.ACTION, KeyKind.BACKSPACE,
+        KeyKind.EMOJI, KeyKind.CUSTOM -> palette.keyFn
         KeyKind.LAYER -> Themes.blend(palette.keyFn, palette.accent, 0.12f)
         else -> palette.key
     }
@@ -676,6 +677,7 @@ class KeyCanvas @JvmOverloads constructor(
             KeyKind.ALT -> "alt"
             KeyKind.EMOJI -> "emoji"
             KeyKind.LAYER -> if (tr) "katman ${key.label}" else "switch layer ${key.label}"
+            KeyKind.CUSTOM -> key.label
             else -> key.label
         }
     }
