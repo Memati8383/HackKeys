@@ -268,7 +268,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         if (lp != null) {
             val full = resources.displayMetrics.widthPixels
             if (prefs.oneHand != "off") {
-                lp.width = (full * 0.92f).toInt()
+                lp.width = (full * 0.86f).toInt()
                 lp.gravity = if (prefs.oneHand == "left") Gravity.START or Gravity.BOTTOM
                 else Gravity.END or Gravity.BOTTOM
             } else {
@@ -397,7 +397,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
             b.contentDescription = desc[i]
             b.background = pressable(
-                if (selected) Themes.alpha(pal.accent, 24) else 0x00000000,
+                if (selected) Themes.alpha(pal.accent, if (pal.light) 40 else 24) else 0x00000000,
                 8f,
                 Themes.alpha(pal.accent, 40),
                 if (selected) Themes.alpha(pal.accent, 90) else 0,
@@ -460,13 +460,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         displayedSuggestions = list
         if (list.isEmpty()) {
             if (currentWord.isNotEmpty()) {
-                val word = tv(applyCase(currentWord, currentWord), 13f, pal.accent, mono = false, bold = true)
+                val word = tv(applyCase(currentWord, currentWord), 13f, pal.text, mono = false, bold = true)
                 word.gravity = Gravity.CENTER_VERTICAL
                 word.setPadding(dp(10f), 0, dp(10f), 0)
                 bar.addView(word, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 val hint = tv(
                     if (prefs.uiLang == "tr") "boşluk → bitir" else "space → commit",
-                    10f, Themes.alpha(pal.muted, 190), mono = true,
+                    10f, Themes.alpha(pal.muted, 225), mono = true,
                 )
                 hint.gravity = Gravity.CENTER
                 hint.letterSpacing = 0.08f
@@ -475,7 +475,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
             val hint = tv(
                 if (prefs.isTurkishLayout()) "kaydır · dokun · yaz" else "swipe · tap · type",
-                10f, Themes.alpha(pal.muted, 190), mono = true,
+                10f, Themes.alpha(pal.muted, 225), mono = true,
             )
             hint.gravity = Gravity.CENTER
             hint.letterSpacing = 0.08f
@@ -847,6 +847,14 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             KeyKind.SHIFT -> { shift = true; caps = true; updateMods() }
             KeyKind.CTRL -> { ctrl = true; ctrlLock = true; updateMods() }
             KeyKind.ALT -> { alt = true; altLock = true; updateMods() }
+            KeyKind.SPACE -> {
+                // Hold space to flip between QWERTY and Turkish Q. The tap is
+                // suppressed by KeyCanvas once the long press fires, so no
+                // stray space is committed.
+                prefs.layout = if (prefs.isTurkishLayout()) "qwerty" else "trq"
+                toast(if (prefs.isTurkishLayout()) s("Türkçe Q", "Turkish Q") else "QWERTY")
+                rebuild()
+            }
             else -> Unit
         }
     }
@@ -1223,11 +1231,28 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         }
         val note = tv(
             s("Dokun: yapıştır · Uzun bas: sabitle", "Tap: paste · Long-press: pin"),
-            10f, Themes.alpha(pal.muted, 180), mono = true,
+            10f, Themes.alpha(pal.muted, 220), mono = true,
         )
         note.setPadding(dp(10f), dp(4f), 0, dp(2f))
         root.addView(note)
         return root
+    }
+
+    /** Wraps a horizontal chip strip and overlays a right-edge fade so the
+     *  off-screen categories are discoverable without a scrollbar. */
+    private fun fadeWrap(content: View, heightPx: Int): View {
+        val wrap = FrameLayout(this)
+        wrap.addView(content, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, heightPx,
+        ))
+        val fade = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x00000000, pal.bg),
+            )
+        }
+        wrap.addView(fade, FrameLayout.LayoutParams(dp(26f), heightPx, Gravity.END))
+        return wrap
     }
 
     private fun commandsPanel(): View {
@@ -1238,7 +1263,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val tabRow = hl()
         tabRow.setPadding(dp(6f), dp(2f), dp(6f), dp(4f))
         for ((i, cat) in Data.commands.withIndex()) {
-            val c = chip("${cat.glyph} ${cat.name}", pal, i == cmdTab) {
+            val c = chip(if (cat.glyph.isEmpty()) cat.name else "${cat.glyph} ${cat.name}", pal, i == cmdTab) {
                 cmdTab = i
                 rebuild()
             }
@@ -1247,7 +1272,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             tabRow.addView(c, lp)
         }
         tabs.addView(tabRow)
-        root.addView(tabs)
+        root.addView(fadeWrap(tabs, dp(36f)))
 
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
@@ -1296,7 +1321,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             tabRow.addView(c, lp)
         }
         tabs.addView(tabRow)
-        root.addView(tabs)
+        root.addView(fadeWrap(tabs, dp(36f)))
 
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
@@ -1385,7 +1410,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 "Recognition runs in the system engine, which may send audio to the cloud. " +
                     "HackKeys stores no audio and requests no network permission.",
             ),
-            10f, Themes.alpha(pal.muted, 180), mono = false,
+            10f, Themes.alpha(pal.muted, 220), mono = false,
         )
         note.setPadding(dp(2f), dp(8f), dp(2f), 0)
         body.addView(note)

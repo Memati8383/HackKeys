@@ -120,7 +120,7 @@ class KeyCanvas @JvmOverloads constructor(
 
     private val longPressRunnable = Runnable {
         val cell = pressed ?: return@Runnable
-        if (moved) return@Runnable
+        if (moved || spaceMoved) return@Runnable
         longPressed = true
         val alts = cell.key.alt
         if (!alts.isNullOrEmpty()) {
@@ -236,7 +236,7 @@ class KeyCanvas @JvmOverloads constructor(
         val border = when {
             active -> palette.accent
             key.kind == KeyKind.ENTER -> 0
-            palette.light -> Themes.blend(palette.line, palette.text, 0.06f)
+            palette.light -> Themes.blend(palette.line, palette.text, 0.10f)
             else -> palette.line
         }
         if (border != 0) {
@@ -263,7 +263,7 @@ class KeyCanvas @JvmOverloads constructor(
             stroke.color = Themes.alpha(palette.text, 150)
             stroke.strokeWidth = dp(1.4f)
             canvas.drawLine(r.centerX() - half, cy, r.centerX() + half, cy, stroke)
-            hintPaint.color = Themes.alpha(palette.muted, 190)
+            hintPaint.color = Themes.alpha(palette.muted, 225)
             hintPaint.textSize = sp(7.5f) * fontScale
             canvas.drawText(if (turkish) "TR" else "EN", r.centerX(), cy - dp(7f), hintPaint)
             return
@@ -419,7 +419,10 @@ class KeyCanvas @JvmOverloads constructor(
                     glidePath.append(cell.key.label)
                     glidePoints.add(e.x to e.y)
                 }
-                handler.postDelayed(longPressRunnable, 330)
+                handler.postDelayed(
+                    longPressRunnable,
+                    if (cell.key.kind == KeyKind.SPACE) 520 else 330,
+                )
                 invalidate()
                 return true
             }

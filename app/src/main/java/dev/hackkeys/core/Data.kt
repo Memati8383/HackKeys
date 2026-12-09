@@ -141,7 +141,7 @@ object Data {
             "uname -a", "env", "sudo ¦", "nohup ¦ &", "| grep ¦", "&& ", "|| ", "> /dev/null 2>&1",
             "\$(¦)", "#!/bin/bash", "for i in {1..10}; do ¦; done",
         )),
-        CommandCategory("Git", "⑂", listOf(
+        CommandCategory("Git", "", listOf(
             "git status", "git add .", "git add -p", "git commit -m \"¦\"", "git commit --amend",
             "git push", "git push -u origin ¦", "git pull", "git fetch --all", "git clone ¦",
             "git checkout -b ¦", "git switch ¦", "git branch -a", "git branch -d ¦", "git merge ¦",
@@ -166,7 +166,7 @@ object Data {
             "document.querySelector(\"¦\")", "addEventListener(\"click\", () => {¦});",
             "try {\n  ¦\n} catch (e) {\n  console.error(e);\n}", "`\${¦}`", "===", "=>", "?.", "??",
         )),
-        CommandCategory("SSH", "≋", listOf(
+        CommandCategory("SSH", "", listOf(
             "ssh ¦@¦", "ssh -p ¦ ¦@¦", "ssh-keygen -t ed25519 -C \"¦\"", "scp ¦ ¦@¦:¦",
             "rsync -avz ¦ ¦@¦:¦", "ping -c 4 ¦", "curl -I ¦", "curl -s ¦", "wget ¦", "dig ¦",
             "nmap -sV ¦", "ip a", "ss -tulpn", "lsof -i :¦", "nc -lvnp ¦", "whois ¦",
@@ -178,7 +178,7 @@ object Data {
             "JOIN ¦ ON ¦ = ¦", "WHERE ¦", "ORDER BY ¦ DESC", "LIMIT ¦", "COUNT(*)", "GROUP BY ¦",
             "sqlite3 ¦.db", ".tables",
         )),
-        CommandCategory("Docker", "▣", listOf(
+        CommandCategory("Docker", "", listOf(
             "docker ps", "docker ps -a", "docker images", "docker build -t ¦ .", "docker run -it --rm ¦",
             "docker run -d -p ¦:¦ ¦", "docker exec -it ¦ sh", "docker logs -f ¦", "docker stop ¦",
             "docker rm ¦", "docker pull ¦", "docker compose up -d", "docker compose down",

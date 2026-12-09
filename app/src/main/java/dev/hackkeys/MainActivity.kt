@@ -474,7 +474,7 @@ class MainActivity : Activity() {
 
     private fun sheetField(hint: String, mono: Boolean = true): EditText = EditText(this).apply {
         this.hint = hint
-        setHintTextColor(Themes.alpha(pal.muted, 190))
+        setHintTextColor(Themes.alpha(pal.muted, 225))
         setTextColor(pal.text)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         if (mono) typeface = Typeface.MONOSPACE
@@ -896,7 +896,7 @@ class MainActivity : Activity() {
         }
         val search = EditText(this).apply {
             hint = s("/ menüde ara", "/ search menu")
-            setHintTextColor(Themes.alpha(pal.muted, 190))
+            setHintTextColor(Themes.alpha(pal.muted, 225))
             setTextColor(pal.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.MONOSPACE
@@ -985,7 +985,7 @@ class MainActivity : Activity() {
         col.addView(space(4f))
         col.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)))
         col.addView(space(6f))
-        col.addView(tv("MIT · ${s("yerel", "local")} · v$appVersion", 9f, Themes.alpha(pal.muted, 180), mono = true))
+        col.addView(tv("MIT · ${s("yerel", "local")} · v$appVersion", 9f, Themes.alpha(pal.muted, 220), mono = true))
         return col
     }
 
@@ -1176,7 +1176,10 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setPadding(0, dp(5f), 0, dp(5f))
                 background = if (selected)
-                    rounded(Themes.alpha(pal.accent, 10), 12f, Themes.alpha(pal.accent, 55), 1f)
+                    rounded(
+                        Themes.alpha(pal.accent, if (pal.light) 22 else 10), 12f,
+                        Themes.alpha(pal.accent, if (pal.light) 90 else 55), 1f,
+                    )
                 else
                     pressable(0x00000000, 12f, Themes.alpha(pal.text, 10))
             }
@@ -1191,7 +1194,7 @@ class MainActivity : Activity() {
             item.addView(space(2f))
             val num = tv(
                 "0${i + 1}", 8f,
-                if (selected) pal.accent else Themes.alpha(pal.muted, 170),
+                if (selected) pal.accent else Themes.alpha(pal.muted, 215),
                 mono = true, bold = true,
             )
             num.gravity = Gravity.CENTER
@@ -1312,7 +1315,9 @@ class MainActivity : Activity() {
                 isFocusable = true
                 isSelected = i == selected
                 contentDescription = describe(i)
-                background = if (i == selected) rounded(Themes.alpha(pal.accent, 24), 6f) else null
+                background = if (i == selected)
+                    rounded(Themes.alpha(pal.accent, if (pal.light) 40 else 24), 6f)
+                else null
                 setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
                 setOnClickListener { onPick(i) }
             }
@@ -1528,7 +1533,7 @@ class MainActivity : Activity() {
         val field = EditText(this)
         field.hint = s("> buraya dokun ve yaz…", "> tap here and type…")
         field.setTextColor(pal.text)
-        field.setHintTextColor(Themes.alpha(pal.muted, 190))
+        field.setHintTextColor(Themes.alpha(pal.muted, 225))
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         field.typeface = Typeface.MONOSPACE
         field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -1558,7 +1563,7 @@ class MainActivity : Activity() {
                 "İpucu: boşluk tuşunda kaydır → imleç. Sil tuşunu sola kaydır → kelime sil.",
                 "Tip: drag on space → cursor. Swipe the delete key left → delete word.",
             ),
-            10f, Themes.alpha(pal.muted, 200), mono = false,
+            10f, Themes.alpha(pal.muted, 225), mono = false,
         )
         note.setPadding(dp(2f), dp(7f), dp(2f), 0)
         col.addView(note)
@@ -1594,7 +1599,8 @@ class MainActivity : Activity() {
             val cell = vl()
             val selected = theme.id == prefs.theme
             cell.setPadding(dp(7f), dp(7f), dp(7f), dp(7f))
-            cell.background = if (selected) rounded(Themes.alpha(pal.accent, 12), 12f, pal.accent, 1f)
+            cell.background = if (selected)
+                rounded(Themes.alpha(pal.accent, if (pal.light) 26 else 12), 12f, pal.accent, 1f)
             else rounded(pal.surface, 12f, pal.line, 1f)
             val mini = MiniKeyboardView(this).apply { palette = theme }
             cell.addView(mini, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54f)))
@@ -1798,7 +1804,7 @@ class MainActivity : Activity() {
         col.gravity = Gravity.CENTER_HORIZONTAL
         col.addView(tv("HACKKEYS $appVersion", 9f, pal.muted, mono = true).apply { letterSpacing = 0.18f })
         col.addView(space(3f))
-        col.addView(tv(s("MIT · yerel · reklamsız", "MIT · local · no ads"), 9f, Themes.alpha(pal.muted, 170), mono = true))
+        col.addView(tv(s("MIT · yerel · reklamsız", "MIT · local · no ads"), 9f, Themes.alpha(pal.muted, 215), mono = true))
         return col
     }
 

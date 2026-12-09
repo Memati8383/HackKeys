@@ -39,9 +39,9 @@ object Themes {
         Palette(
             "paper", "Paper",
             bg = 0xFFF6F7F4.toInt(), surface = 0xFFFFFFFF.toInt(), raised = 0xFFEEF0EA.toInt(),
-            line = 0xFFD9DDD2.toInt(), text = 0xFF12160F.toInt(), muted = 0xFF5E6659.toInt(),
+            line = 0xFFCDD3C6.toInt(), text = 0xFF12160F.toInt(), muted = 0xFF5E6659.toInt(),
             accent = 0xFF4E7A2A.toInt(), onAccent = 0xFFFFFFFF.toInt(),
-            key = 0xFFFFFFFF.toInt(), keyPressed = 0xFFE6E9E0.toInt(), keyFn = 0xFFF0F2EC.toInt(),
+            key = 0xFFFBFBF8.toInt(), keyPressed = 0xFFE6E9E0.toInt(), keyFn = 0xFFF0F2EC.toInt(),
             light = true,
         ),
         Palette(
@@ -61,9 +61,9 @@ object Themes {
         Palette(
             "solar", "Solar",
             bg = 0xFFFDF6E3.toInt(), surface = 0xFFFFFBF0.toInt(), raised = 0xFFEEE8D5.toInt(),
-            line = 0xFFD8D0B8.toInt(), text = 0xFF3B3A32.toInt(), muted = 0xFF7A7660.toInt(),
+            line = 0xFFCCC2A4.toInt(), text = 0xFF3B3A32.toInt(), muted = 0xFF7A7660.toInt(),
             accent = 0xFF9A7300.toInt(), onAccent = 0xFFFFFFFF.toInt(),
-            key = 0xFFFFFBF0.toInt(), keyPressed = 0xFFE8E0C8.toInt(), keyFn = 0xFFF5EFDC.toInt(),
+            key = 0xFFFBF5E4.toInt(), keyPressed = 0xFFE8E0C8.toInt(), keyFn = 0xFFF5EFDC.toInt(),
             light = true,
         ),
         Palette(

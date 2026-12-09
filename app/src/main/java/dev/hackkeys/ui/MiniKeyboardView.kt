@@ -19,6 +19,10 @@ class MiniKeyboardView @JvmOverloads constructor(
         set(v) { field = v; invalidate() }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.9f * resources.displayMetrics.density
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -31,6 +35,7 @@ class MiniKeyboardView @JvmOverloads constructor(
         val rows = 3
         val gap = dp(2.5f)
         val rowH = (h - pad * 2 - gap * (rows - 1)) / rows
+        stroke.color = palette.line
         for (r in 0 until rows) {
             val top = pad + r * (rowH + gap)
             val cols = if (r == 1) 7 else 8
@@ -44,10 +49,9 @@ class MiniKeyboardView @JvmOverloads constructor(
                     r == 2 && c == 0 -> palette.keyFn
                     else -> palette.key
                 }
-                canvas.drawRoundRect(
-                    RectF(left, top, left + kw, top + rowH),
-                    dp(2.2f), dp(2.2f), paint,
-                )
+                val rr = RectF(left, top, left + kw, top + rowH)
+                canvas.drawRoundRect(rr, dp(2.2f), dp(2.2f), paint)
+                canvas.drawRoundRect(rr, dp(2.2f), dp(2.2f), stroke)
             }
         }
     }
