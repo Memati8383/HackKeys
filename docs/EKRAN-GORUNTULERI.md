@@ -142,3 +142,10 @@ adb pull /sdcard/hk.png hk.png
 
 Kırpma ve ölçekleme için herhangi bir görsel düzenleyici kullanılabilir. Dosya
 adlarını koruyun; bu belge ve README doğrudan bu adlara bağlantı verir.
+
+## Mağaza (Play) görselleri
+
+Play, en-boy oranı 2:1'den büyük görselleri kabul etmez; kaynak tam ekran
+görüntüler 900×1949 (2,17:1) olduğu için doğrudan yüklenemez. `docs/screenshots/play/`
+altında yüklemeye hazır 7 telefon görseli, 512×512 ikon ve 1024×500 öne çıkan
+görsel bulunur. Üretim adımları ve mağaza metinleri: [Mağaza](MAGAZA.md).
