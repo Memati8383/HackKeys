@@ -23,7 +23,12 @@ Thumbs.db
 keystore.properties
 secrets.properties
 
+# Built artifacts (build/ is ignored above; this catches copies in the tree)
+*.apk
+*.aab
+
 # Local scratch: design references, screenshots, UI dumps, build logs
 ref/
+.tmp-*
 *.log
 *.hprof

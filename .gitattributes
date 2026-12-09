@@ -7,5 +7,9 @@
 *.jpg   binary
 *.jpeg  binary
 *.webp  binary
+*.gif   binary
+*.mp4   binary
+*.webm  binary
 *.jar   binary
 *.apk   binary
+*.aab   binary
