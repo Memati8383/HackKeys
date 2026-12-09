@@ -21,7 +21,6 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -42,6 +41,7 @@ import dev.hackkeys.BuildConfig
 import dev.hackkeys.MainActivity
 import dev.hackkeys.core.ClipboardStore
 import dev.hackkeys.core.Data
+import dev.hackkeys.core.InputRules
 import dev.hackkeys.core.Palette
 import dev.hackkeys.core.Prefs
 import dev.hackkeys.core.SnippetStore
@@ -117,6 +117,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var numeric = false
     private var terminal = false
     private var passwordField = false
+    private var learnAllowed = true
     private var rows: List<List<Key>> = emptyList()
 
     private val handler = Handler(Looper.getMainLooper())
@@ -184,7 +185,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         ei = info
-        passwordField = isPasswordType(info?.inputType ?: 0)
+        passwordField = InputRules.isPasswordType(info?.inputType ?: 0)
+        val opts = info?.imeOptions ?: 0
+        learnAllowed = !passwordField &&
+            (opts and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
         // The setup app edits the same stores; refresh so the panel is never stale.
         clips.reload()
         snippets.reload()
@@ -256,7 +260,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         canvas = canvas ?: KeyCanvas(this).also { it.listener = this }
         suggBar = null
 
-        numeric = isNumericType(ei?.inputType ?: 0)
+        numeric = InputRules.isNumericType(ei?.inputType ?: 0)
         terminal = isTerminal(ei)
         rows = currentRows()
 
@@ -279,7 +283,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         ))
 
         if (panel == 0) {
-            if (prefs.suggestions && !numeric && !terminal) {
+            if (prefs.suggestions && !numeric && !terminal && !passwordField) {
                 s.addView(buildSuggestionBar(), LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(34f),
                 ))
@@ -312,7 +316,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         c.fontScale = prefs.fontScale / 100f
         c.previewEnabled = prefs.preview
         c.trailEnabled = prefs.trail
-        c.glideEnabled = prefs.glide && layer == Layouts.LAYER_LETTERS && !terminal && !numeric
+        c.glideEnabled = prefs.glide && layer == Layouts.LAYER_LETTERS &&
+            !terminal && !numeric && !passwordField
         c.shiftOn = shift
         c.capsOn = caps
         c.ctrlOn = ctrl
@@ -544,8 +549,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val ic = currentInputConnection ?: return
         if (currentWord.isEmpty()) return
         if (composing) ic.finishComposingText()
-        engine.learn(currentWord, lastWord)
-        lastWord = currentWord
+        if (learnAllowed) engine.learn(currentWord, lastWord)
+        lastWord = if (passwordField) "" else currentWord
         currentWord = ""
         composing = false
     }
@@ -574,12 +579,16 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             return
         }
 
-        val expansion = snippets.expand(currentWord)
-        val finalWord = expansion ?: engine.autocorrect(currentWord) ?: currentWord
+        // Password fields are committed verbatim: no snippet expansion, no
+        // autocorrect and no learning, so a credential can never be altered or
+        // stored in the on-device dictionary.
+        val expansion = if (passwordField) null else snippets.expand(currentWord)
+        val finalWord = if (passwordField) currentWord
+            else expansion ?: engine.autocorrect(currentWord) ?: currentWord
         val cased = applyCase(finalWord, currentWord)
         ic.commitText("$cased ", 1)
-        if (expansion == null) engine.learn(cased, lastWord)
-        lastWord = cased
+        if (expansion == null && learnAllowed) engine.learn(cased, lastWord)
+        lastWord = if (passwordField) "" else cased
         currentWord = ""
         composing = false
         lastSpaceAt = SystemClock.uptimeMillis()
@@ -765,22 +774,6 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         return info.packageName in TERMINAL_PACKAGES
     }
 
-    private fun isPasswordType(type: Int): Boolean {
-        val cls = type and InputType.TYPE_MASK_CLASS
-        if (cls != InputType.TYPE_CLASS_TEXT) return false
-        val variation = type and InputType.TYPE_MASK_VARIATION
-        return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-    }
-
-    private fun isNumericType(type: Int): Boolean {
-        val cls = type and InputType.TYPE_MASK_CLASS
-        return cls == InputType.TYPE_CLASS_NUMBER ||
-            cls == InputType.TYPE_CLASS_PHONE ||
-            cls == InputType.TYPE_CLASS_DATETIME
-    }
-
     // ------------------------------------------------------------------ KeyCanvas.Listener
 
     override fun onKey(key: Key) {
@@ -823,8 +816,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val best = candidates.firstOrNull() ?: return
         val ic = currentInputConnection ?: return
         ic.commitText(best + " ", 1)
-        engine.learn(best, lastWord)
-        lastWord = best
+        if (learnAllowed) engine.learn(best, lastWord)
+        lastWord = if (passwordField) "" else best
         currentWord = ""
         composing = false
         refreshSuggestions()
