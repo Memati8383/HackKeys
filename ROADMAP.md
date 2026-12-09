@@ -260,4 +260,5 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 - Sözlük taraması O(n); kelime sayısı çok artarsa trie gerekir.
 - TalkBack sanal düğüm ağacı ve parmakla keşif var; tam test TalkBack açık
   cihazda yapılmalı.
-- Mağaza adı, gizlilik politikası URL'si ve gerçek imza anahtarı Faz 8'de manuel.
+- Play Console hesabı, AAB yüklemesi ve inceleme süreci yalnızca hesap sahibi
+  tarafından yapılabilir.

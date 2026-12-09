@@ -13,8 +13,9 @@ tasarım kararlarını açıklar.
 | Test dosyası | 3 (16 test) |
 | Çalışma zamanı bağımlılığı | 0 |
 | minSdk / target / compile | 26 / 35 / 35 |
-| Sürüm | 5.0.0 (versionCode 500) |
+| Sürüm | 5.2.0 (versionCode 520) |
 | Debug APK | ~1 MB |
+| Release APK | ~0,11 MB (R8, imzalı) |
 | AGP / Kotlin / Gradle | 8.7.2 / 1.9.24 / 8.14.8 |
 | JDK | 17 |
 
@@ -140,7 +141,7 @@ yansır.
 {
   "app": "HackKeys",
   "schema": 1,
-  "version": "5.0.0",
+  "version": "5.2.0",
   "prefs": { "theme": { "s": "graphite" }, "sound": { "b": true } },
   "snippets": { "gm": "Günaydın 👋" },
   "clipboard": { "items": [], "pins": [] }

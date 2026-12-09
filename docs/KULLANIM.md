@@ -160,7 +160,7 @@ JSON şeması:
 {
   "app": "HackKeys",
   "schema": 1,
-  "version": "5.0.0",
+  "version": "5.2.0",
   "prefs": { "theme": { "s": "graphite" } },
   "snippets": { "gm": "Günaydın 👋" },
   "clipboard": { "items": [], "pins": [] }
