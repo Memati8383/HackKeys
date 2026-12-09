@@ -92,8 +92,8 @@ Durum rozeti README'de görünür.
 Sürüm tek yerde: `app/build.gradle.kts`
 
 ```kotlin
-versionCode = 500
-versionName = "5.0.0"
+versionCode = 520
+versionName = "5.2.0"
 ```
 
 - `versionCode` her yayında artmalıdır.
@@ -114,17 +114,17 @@ Release derlemesi R8 ile küçültülür (`isMinifyEnabled` + `isShrinkResources
 İmza isteğe bağlıdır: depo kökünde `keystore.properties` varsa release imzalanır,
 yoksa `app-release-unsigned.apk` üretilir.
 
-1. Anahtar oluşturun:
+1. Anahtar oluşturun (`signing/` klasörü `.gitignore` kapsamındadır):
 
    ```bash
-   keytool -genkeypair -v -keystore hackkeys-release.jks \
+   keytool -genkeypair -v -keystore signing/hackkeys-release.jks \
      -alias hackkeys -keyalg RSA -keysize 4096 -validity 10000
    ```
 
 2. Depo köküne `keystore.properties` ekleyin (`.gitignore`'dadır):
 
    ```properties
-   storeFile=hackkeys-release.jks
+   storeFile=signing/hackkeys-release.jks
    storePassword=…
    keyAlias=hackkeys
    keyPassword=…
@@ -150,7 +150,12 @@ yoksa `app-release-unsigned.apk` üretilir.
    Çıktı: `app/build/outputs/bundle/release/app-release.aab`
 
 Anahtarı ve `keystore.properties` dosyasını **asla** depoya commit etmeyin.
-CI'da anahtar bulunmadığı için orada üretilen release APK imzasızdır.
+Anahtarı kaybetmek, yayındaki uygulamaya güncelleme gönderememek demektir; iki
+dosyayı da ayrı bir yere yedekleyin. CI'da anahtar bulunmadığı için orada
+üretilen release APK imzasızdır.
+
+Mağaza metinleri, Data safety yanıtları ve görsel varlıklar:
+**[Mağaza bilgileri](MAGAZA.md)**.
 
 ## Cihazda hızlı döngü
 

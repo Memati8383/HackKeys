@@ -30,7 +30,7 @@ Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 | 5 | Dokümantasyon ve repo | P2 | Tamam |
 | 6 | Test ve CI | P1 | Tamam |
 | 7 | Derleme, cihaz testi, teslim | P0 | Tamam |
-| 8 | Mağaza / yayın (manuel) | P1 | Bekliyor |
+| 8 | Mağaza / yayın (manuel) | P1 | Hazırlık tamam |
 | 9 | Parola alanı izolasyonu | P0 | Tamam |
 | 10 | Erişilebilirlik derinleştirme | P1 | Tamam |
 | 11 | Yerelleştirme tutarlılığı | P2 | Tamam |
@@ -103,15 +103,20 @@ Faz 9–15 yayın öncesi cila ve sertleştirme işleridir ve tamamlanmıştır.
 
 ## Faz 8 · Mağaza / yayın hazırlığı (manuel)
 
-- [ ] "Hacker Keyboard" adı/markası kararını netleştir (isim çakışması riski).
-- [ ] Gizlilik politikası URL'si ve Play Data Safety formu.
-- [ ] Release imzalama anahtarı ve `bundleRelease` derlemesi.
-- [ ] GitHub'daki v5.0.0 sürümünü yeni sürüm etiketi + imzalı APK/AAB ile yenile
-      (mevcut asset eski bir debug derlemesidir).
-- [ ] Mağaza metinleri, ekran görüntüleri ve sürüm notları.
+- [x] "Hacker Keyboard" adı/markası kararı: ad **HackKeys**; README'de
+      Hacker's Keyboard ile bağlantılı olmadığı yazılı.
+- [x] Gizlilik politikası URL'si (GitHub'daki `docs/GIZLILIK.md`) ve Play
+      Data safety yanıtları hazır.
+- [x] Release imzalama anahtarı (`signing/hackkeys-release.jks`, depo dışı) ve
+      `bundleRelease` derlemesi.
+- [x] GitHub'daki sürüm `v5.2.0` etiketi + imzalı APK/AAB ile yenilendi
+      (eski `v5.0.0` debug önizlemesi arşivde kaldı).
+- [x] Mağaza metinleri, ekran görüntüleri, ikon, öne çıkan görsel ve sürüm
+      notları (`docs/MAGAZA.md`).
+- [ ] Play Console hesabı, AAB yüklemesi ve üretim yayını.
 
-> Not: Faz 14 imza **iskeletini** hazırlar; gerçek anahtar ve mağaza
-> yüklemesi bu fazda manuel yapılır.
+> Not: Faz 14 imza **iskeletini** hazırlar; gerçek anahtar, mağaza metinleri ve
+> yükleme bu fazda yapılır. Yüklemeyi yalnızca hesap sahibi yapabilir.
 
 ---
 
@@ -232,13 +237,17 @@ Amaç: TalkBack'in anahtarları, tema/dil seçicilerini ve satırları doğru ok
 10. `docs: readme surum notu ve CI kapsamini guncelle`
 11. `bakim: gradle dagitim ozetini sabitle`
 12. `docs: surum notu, etiket ornegi ve aapt komutunu duzelt`
+13. `docs: pano ve glide davranisini kodla eslestir`
+14. `yayin: surum 5.2.0 ve imza klasoru kurali`
+15. `docs: magaza metinleri, play gorselleri ve yayin adimlari`
 
 ## Son doğrulama (v5.2)
 
 - `:app:testDebugUnitTest`: **16 test, 0 hata** (`InputRulesTest` dahil).
 - `:app:lintDebug`: yeni hata yok; yalnızca bilinen `OldTargetApi`/`DrawAllocation` uyarıları.
-- `:app:assembleDebug` ve `:app:assembleRelease` başarılı.
-- `app-release-unsigned.apk`: **~0,11 MB** (R8 + kaynak küçültme, önceki ~1 MB).
+- `:app:assembleRelease` ve `:app:bundleRelease` başarılı (sürüm 5.2.0 / 520).
+- `app-release.apk`: **0,112 MB**, V2 imzalı; yalnızca `RECORD_AUDIO` + `VIBRATE`.
+- `app-release.aab`: **0,199 MB** (Play yüklemesi için).
 - Cihaz duman testi (SDK 36, 1280×2772): IME seçimi, yazma, öneri, paneller,
   Paper açık tema, boşluk uzun basışıyla QWERTY ↔ Türkçe Q, parola alanı yok.
 - Erişilebilirlik: `uiautomator` çıktısında dil/tema hücreleri, tema kartları,

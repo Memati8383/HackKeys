@@ -14,6 +14,7 @@ Türkçedir; kod içindeki arayüz metinleri TR/EN olarak çift dillidir.
 | **[Mimari](MIMARI.md)** | Geliştirici | Modüller, veri akışı, depolama, performans |
 | **[Geliştirme](GELISTIRME.md)** | Geliştirici | Derleme, test, lint, CI, release, katkı |
 | **[Ekran görüntüleri](EKRAN-GORUNTULERI.md)** | Herkes | Tüm ekranlar ve açıklamaları |
+| **[Mağaza](MAGAZA.md)** | Yayıncı | Play metinleri, Data safety, ikon ve görsel varlıkları |
 
 ## Hızlı bağlantılar
 

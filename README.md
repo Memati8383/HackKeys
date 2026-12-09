@@ -6,7 +6,7 @@
 
 [![Android CI](https://github.com/Memati8383/HackKeys/actions/workflows/android.yml/badge.svg)](https://github.com/Memati8383/HackKeys/actions/workflows/android.yml)
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-c8ff5e)](LICENSE)
-[![Sürüm](https://img.shields.io/badge/sürüm-5.0.0-6ee7f9)](https://github.com/Memati8383/HackKeys/releases)
+[![Sürüm](https://img.shields.io/badge/sürüm-5.2.0-6ee7f9)](https://github.com/Memati8383/HackKeys/releases)
 [![minSdk](https://img.shields.io/badge/minSdk-26-3ddc84)](https://developer.android.com/about/versions/oreo)
 [![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)](https://developer.android.com/about/versions/15)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7f52ff)](https://kotlinlang.org)
@@ -74,6 +74,11 @@ Tüm görseller: **[Ekran görüntüleri galerisi](docs/EKRAN-GORUNTULERI.md)**.
 
 ## Kurulum
 
+### APK'yı indir
+
+En son sürüm: **[Releases](https://github.com/Memati8383/HackKeys/releases/latest)**
+→ `app-release.apk` (imzalı, R8 ile küçültülmüş, ~0,11 MB).
+
 ### APK'yı kendin derle
 
 ```bash
@@ -85,9 +90,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Windows'ta `./gradlew` yerine `gradlew.bat` kullanın.
 
-> **Sürüm notu:** GitHub Releases'taki `v5.0.0` paketi ilk debug önizlemesidir.
-> Güncel kod ve düzeltmeler `main` dalındadır; güncel APK'yı yukarıdaki
-> adımlarla kendiniz derleyebilirsiniz.
+> **Sürüm notu:** `v5.2.0` imzalı ve küçültülmüş release APK'sını içerir.
+> Daha eski `v5.0.0` paketi ilk debug önizlemesiydi.
 
 ### Klavyeyi aç
 
@@ -184,6 +188,7 @@ ve imzalı release adımları: **[Geliştirme](docs/GELISTIRME.md)**.
 | **[Geliştirme](docs/GELISTIRME.md)** | Derleme, test, lint, CI, release, katkı |
 | **[SSS](docs/SSS.md)** | Sık sorulan sorular ve sorun giderme |
 | **[Ekran görüntüleri](docs/EKRAN-GORUNTULERI.md)** | Tüm ekranlar ve açıklamaları |
+| **[Mağaza bilgileri](docs/MAGAZA.md)** | Play metinleri, Data safety, yayın kontrol listesi |
 | **[Yol haritası](ROADMAP.md)** | Yayın öncesi yapılanlar ve kalan işler |
 
 ## Lisans

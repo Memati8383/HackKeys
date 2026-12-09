@@ -5,7 +5,13 @@ Hizmetleri'ne veya herhangi bir hesaba ihtiyaç duymaz.
 
 ## 1. APK'yı edin
 
-### Kaynaktan derleme (önerilen)
+### Hazır APK (en kolay)
+
+[Releases](https://github.com/Memati8383/HackKeys/releases/latest) sayfasından
+`app-release.apk` dosyasını indirin. Bu paket imzalıdır, R8 ile küçültülmüştür
+ve yaklaşık 0,11 MB'tır.
+
+### Kaynaktan derleme
 
 Gereksinimler:
 
@@ -60,9 +66,12 @@ seçicisini açabilirsiniz.
 Uygulamayı açınca **Dene** sekmesi gelir:
 
 1. **DENEME ALANI**'na dokunun; HackKeys açılır.
-2. **Ayarlar** sekmesindeki **KLAVYE DURUMU** kartı üç adımı gösterir:
-   etkinleştirildi mi, seçildi mi, mikrofon izni var mı?
-3. Mikrofon izni **isteğe bağlıdır**. Vermeden de yazma, öneri, pano, komut ve
+2. **01 / KURULUM** kartı üç adımı ve `n/3 tamam` sayacını gösterir:
+   klavyeyi etkinleştir, HackKeys'i seç, mikrofon izni (isteğe bağlı).
+   Her adımın düğmesi doğru sistem ekranını açar.
+3. Sol üstteki menüden açılan çekmecede de canlı durum satırı vardır:
+   "Klavye etkin ve seçili" / "Klavye etkin değil" / "Klavye seçili değil".
+4. Mikrofon izni **isteğe bağlıdır**. Vermeden de yazma, öneri, pano, komut ve
    emoji panelleri çalışır.
 
 ## 4. Mikrofon izni (isteğe bağlı)
@@ -71,7 +80,8 @@ Sesle yazma için **RECORD_AUDIO** izni gerekir. İzin vermek için:
 
 - Klavye araç çubuğundan **Ses** panelini açın ve **DİNLE**'ye basın; uygulama
   izin isteğini gösterir, veya
-- **Ayarlar** sekmesindeki 3. adımdaki **İZİN** düğmesine dokunun.
+- **Dene** sekmesindeki **01 / KURULUM** kartının 3. adımındaki **İZİN**
+  düğmesine dokunun.
 
 Ses tanıma, cihazdaki sistem motorunu kullanır. Ayrıntılar ve gizlilik notları
 için [Gizlilik](GIZLILIK.md) belgesine bakın.
