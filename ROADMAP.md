@@ -58,10 +58,14 @@ doğrulandıkça işaretlenir.
 ## Faz 5 · Dokümantasyon ve repo
 
 - [x] Bu `ROADMAP.md` dosyasını oluştur.
-- [ ] README gizlilik bölümünü gerçekle uyumlu hale getir — README dışarıda
-      üretildiği için **commit edilmedi**; yayın öncesi elle senkronlanmalı.
-- [ ] README metrik/sekme sayılarını güncelle — aynı gerekçeyle commit dışı.
+- [x] README sıfırdan yazıldı: öne çıkanlar, ekran görüntüleri, gizlilik, mimari,
+      dokümantasyon tablosu ve İngilizce hızlı başlangıç.
+- [x] `docs/` sıfırdan yazıldı: README, Kurulum, Kullanım, Gizlilik, Mimari,
+      Geliştirme, SSS ve Ekran Görüntüleri (8 belge).
+- [x] README/docs içindeki bağlantılar ve görsel yolları doğrulandı.
 - [x] `LICENSE` dosyasını doğrula.
+- [x] README/docs, dışarıda üretim kuralı gereği **commit edilmedi**; depoda
+      güncel kopya çalışma ağacında duruyor.
 
 ## Faz 6 · Test ve CI
 
@@ -74,8 +78,8 @@ doğrulandıkça işaretlenir.
 - [x] `assembleDebug` derlendi.
 - [x] APK cihaza kuruldu (GQ59BMXW4DAU5LPV), IME seçildi.
 - [x] Duman testi: yazma (`ase`), çift boşluk → nokta (`ask. `), çökme yok.
-- [ ] Değişiklikleri Türkçe commit mesajlarıyla commit et.
-- [ ] `main` dalına push et ve CI'ı doğrula.
+- [x] Değişiklikleri Türkçe commit mesajlarıyla commit et.
+- [x] `main` dalına push et ve CI'ı doğrula (iki çalıştırma da başarılı).
 
 ## Faz 8 · Mağaza / yayın hazırlığı (manuel)
 

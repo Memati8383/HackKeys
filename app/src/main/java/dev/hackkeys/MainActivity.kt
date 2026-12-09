@@ -1231,8 +1231,8 @@ class MainActivity : Activity() {
         content.addView(quickSettings())
         content.addView(space(12f))
         content.addView(hintCard(s(
-            "Sayı satırı, tek el, yüzen klavye ve daha fazlası klavyenin kendi ayar panelinde.",
-            "Number row, one-handed, floating and more live in the keyboard's own settings panel.",
+            "Sayı satırı, tek el, imleç satırı ve daha fazlası klavyenin kendi ayar panelinde.",
+            "Number row, one-handed mode, cursor row and more live in the keyboard's own settings panel.",
         )))
         content.addView(space(14f))
         content.addView(privacyCard())
