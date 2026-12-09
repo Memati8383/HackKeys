@@ -44,6 +44,7 @@ import dev.hackkeys.ui.FlagView
 import dev.hackkeys.ui.HkSwitch
 import dev.hackkeys.ui.MiniKeyboardView
 import dev.hackkeys.ui.ModeIconView
+import dev.hackkeys.ui.buttonRole
 import dev.hackkeys.ui.card
 import dev.hackkeys.ui.chip
 import dev.hackkeys.ui.dp
@@ -1033,6 +1034,7 @@ class MainActivity : Activity() {
         row.addView(tv(text, 11f, if (ready) pal.muted else pal.text, mono = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(tv(if (ready) "✓" else "→", 12f, if (ready) pal.accent else 0xFFFFB000.toInt(), mono = true))
+        row.buttonRole(text)
         row.setOnClickListener {
             if (!enabled) startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
             else if (!selected) {
@@ -1064,6 +1066,8 @@ class MainActivity : Activity() {
         row.addView(tv(title, 13f, pal.text, mono = true, bold = selected),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(tv("›", 15f, if (selected) pal.accent else pal.muted, mono = true).apply { gravity = Gravity.CENTER })
+        row.buttonRole(title)
+        row.isSelected = selected
         row.setOnClickListener {
             closeDrawer()
             setTab(index)
@@ -1087,6 +1091,7 @@ class MainActivity : Activity() {
             ).apply { rightMargin = dp(8f) })
         }
         row.addView(tv("›", 14f, pal.muted, mono = true).apply { gravity = Gravity.CENTER })
+        row.buttonRole(if (count > 0) "$title, $count" else title)
         row.setOnClickListener { onClick() }
         return row
     }
@@ -1103,6 +1108,7 @@ class MainActivity : Activity() {
         row.addView(tv(title, 12f, if (destructive) 0xFFFF8A65.toInt() else pal.text, mono = false),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(tv(glyph, 13f, if (destructive) 0xFFFF8A65.toInt() else pal.muted, mono = true).apply { gravity = Gravity.CENTER })
+        row.buttonRole(title)
         row.setOnClickListener { onClick() }
         return row
     }
@@ -1191,6 +1197,8 @@ class MainActivity : Activity() {
             num.gravity = Gravity.CENTER
             num.letterSpacing = 0.14f
             item.addView(num)
+            item.isSelected = selected
+            item.buttonRole(titles[i])
             item.setOnClickListener { setTab(i) }
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             lp.setMargins(dp(4f), 0, dp(4f), 0)
@@ -1286,7 +1294,13 @@ class MainActivity : Activity() {
     }
 
     /** Two-cell segmented control: used for the flag pair and the sun/moon pair. */
-    private fun segment(count: Int, selected: Int, cell: (Int) -> View, onPick: (Int) -> Unit): View {
+    private fun segment(
+        count: Int,
+        selected: Int,
+        describe: (Int) -> String,
+        cell: (Int) -> View,
+        onPick: (Int) -> Unit,
+    ): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             background = rounded(pal.raised, 8f, pal.line, 1f)
@@ -1295,6 +1309,9 @@ class MainActivity : Activity() {
         for (i in 0 until count) {
             val holder = FrameLayout(this).apply {
                 isClickable = true
+                isFocusable = true
+                isSelected = i == selected
+                contentDescription = describe(i)
                 background = if (i == selected) rounded(Themes.alpha(pal.accent, 24), 6f) else null
                 setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
                 setOnClickListener { onPick(i) }
@@ -1310,6 +1327,7 @@ class MainActivity : Activity() {
     private fun langSwitch(): View = segment(
         count = 2,
         selected = if (isTr) 0 else 1,
+        describe = { i -> if (i == 0) s("Türkçe", "Turkish") else s("İngilizce", "English") },
         cell = { i -> FlagView(this, if (i == 0) "tr" else "uk") },
         onPick = { i ->
             val lang = if (i == 0) "tr" else "en"
@@ -1331,6 +1349,13 @@ class MainActivity : Activity() {
         return segment(
             count = 3,
             selected = sel,
+            describe = { i ->
+                when (i) {
+                    0 -> s("Açık tema", "Light theme")
+                    1 -> s("Koyu tema", "Dark theme")
+                    else -> s("Otomatik tema", "Automatic theme")
+                }
+            },
             cell = { i ->
                 val active = i == sel
                 ModeIconView(
@@ -1459,6 +1484,7 @@ class MainActivity : Activity() {
         val row = hl()
         row.background = pressable(pal.surface, 12f, Themes.blend(pal.surface, pal.accent, 0.08f), pal.line)
         row.setPadding(dp(10f), dp(11f), dp(9f), dp(11f))
+        row.buttonRole("$title. $desc. $action")
         row.setOnClickListener { onClick() }
 
         val num = tv(if (done) "✓" else index.toString(), 11f, if (done) pal.accent else pal.muted, mono = true, bold = true)
@@ -1580,6 +1606,9 @@ class MainActivity : Activity() {
             dot.background = rounded(theme.accent, 20f).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
             row.addView(dot, LinearLayout.LayoutParams(dp(10f), dp(10f)))
             cell.addView(row)
+            cell.isFocusable = true
+            cell.isSelected = selected
+            cell.contentDescription = s("${theme.name} teması", "${theme.name} theme")
             cell.setOnClickListener {
                 prefs.theme = theme.id
                 prefs.accent = ""
@@ -1605,6 +1634,10 @@ class MainActivity : Activity() {
                 setColor(colr)
                 setStroke(dp(2f), if (prefs.accent == c) pal.text else pal.line)
             }
+            dot.isFocusable = true
+            dot.isSelected = prefs.accent == c
+            dot.contentDescription = if (c.isEmpty()) s("Varsayılan vurgu", "Default accent")
+            else s("Vurgu rengi $c", "Accent color $c")
             dot.setOnClickListener {
                 prefs.accent = c
                 pal = prefs.palette()
@@ -1722,6 +1755,7 @@ class MainActivity : Activity() {
         row.addView(tv(text, 12.5f, pal.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val sw = HkSwitch(this).apply {
             palette = pal
+            label = text
             setChecked(checked)
             onChanged = onChange
         }

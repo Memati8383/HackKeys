@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.hackkeys.core.Palette
@@ -72,6 +73,19 @@ fun Context.pressable(fill: Int, radius: Float, pressed: Int, stroke: Int = 0): 
     }
 }
 
+/** Marks a clickable container as a button and gives it a spoken label. */
+fun View.buttonRole(label: String) {
+    contentDescription = label
+    isFocusable = true
+    accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = "android.widget.Button"
+            info.isClickable = true
+        }
+    }
+}
+
 fun Context.label(text: String, color: Int, size: Float = 10.5f): TextView = tv(
     text.uppercase(), size, color, mono = true, bold = true,
 ).apply {
@@ -104,6 +118,8 @@ fun Context.chip(
     setPadding(dp(8f), dp(7f), dp(8f), dp(7f))
     minHeight = dp(34f)
     isClickable = onTap != null
+    isFocusable = onTap != null
+    isSelected = selected
     setOnClickListener { onTap?.invoke() }
 }
 

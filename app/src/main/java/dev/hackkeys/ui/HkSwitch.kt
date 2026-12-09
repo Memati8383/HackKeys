@@ -7,6 +7,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import dev.hackkeys.core.Palette
 import dev.hackkeys.core.Themes
 
@@ -21,6 +23,10 @@ class HkSwitch @JvmOverloads constructor(
 
     var checked: Boolean = false
         private set
+
+    /** Read by TalkBack as the switch name; supplied by the settings row. */
+    var label: String? = null
+        set(v) { field = v; contentDescription = v }
 
     var onChanged: ((Boolean) -> Unit)? = null
     private var progress = 0f
@@ -45,7 +51,17 @@ class HkSwitch @JvmOverloads constructor(
             }
             start()
         }
-        if (notify) onChanged?.invoke(value)
+        if (notify) {
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED)
+            onChanged?.invoke(value)
+        }
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = "android.widget.Switch"
+        info.isCheckable = true
+        info.isChecked = checked
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

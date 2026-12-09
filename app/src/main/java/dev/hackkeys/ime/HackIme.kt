@@ -902,6 +902,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         row.addView(tv(text, 12.5f, pal.text, mono = false), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val sw = HkSwitch(this).apply {
             palette = pal
+            label = text
             setChecked(checked)
             onChanged = onChange
         }
@@ -1190,6 +1191,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 val del = tv("×", 16f, pal.muted, mono = true)
                 del.gravity = Gravity.CENTER
                 del.setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+                del.contentDescription = s("Kaldır", "Remove")
                 del.setOnClickListener {
                     onFeedback()
                     clips.remove(text)
