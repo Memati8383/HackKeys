@@ -72,8 +72,8 @@ kombinasyonu gönderir (ör. `Ctrl+C`).
 | Harf tuşları arasında kaydır | Kaydırarak yazma (glide) |
 | Öneriye dokun | Kelimeyi ve ardından boşluğu yaz |
 
-Glide yalnızca harf katmanında, terminal ve sayısal alanlarda kapalıdır.
-Parmak izi (trail) ve tuş önizlemesi ayarlardan kapatılabilir.
+Glide yalnızca harf katmanında açıktır; terminal, sayısal ve parola alanlarında
+kapalıdır. Parmak izi (trail) ve tuş önizlemesi ayarlardan kapatılabilir.
 
 ### Yazma davranışı
 

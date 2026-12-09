@@ -73,7 +73,7 @@ Pano geçmişi varsayılan olarak açıktır ama üç koruma uygular:
    ve `image/*` MIME türü kaydedilmez.
 
 Ayrıca **Sistem → Pano geçmişi** anahtarıyla kayıt tamamen kapatılabilir. Kapalıyken
-pano paneli bunu açıkça söyler ve yalnızca o anki panoyu yapıştırır.
+pano paneli bunu açıkça söyler; yeni kopyalanan metinler arşivlenmez.
 
 > Pano geçmişi düz `SharedPreferences` dosyasındadır (AndroidX olmadığı için
 > `EncryptedSharedPreferences` kullanılmıyor). Ortak kullanılan cihazlarda
