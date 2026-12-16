@@ -2,6 +2,8 @@ package dev.hackkeys.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.os.Bundle
+import android.view.KeyEvent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.HapticFeedbackConstants
@@ -119,6 +121,7 @@ class RulerSliderView(context: Context, palette: Palette) : View(context) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
+                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
                 return true
             }
         }
@@ -150,5 +153,49 @@ class RulerSliderView(context: Context, palette: Palette) : View(context) {
             maxValue.toFloat(),
             value.toFloat(),
         )
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
+        if (value < maxValue) info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        if (value > minValue) info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun changeValue(next: Int): Boolean {
+        val bounded = next.coerceIn(minValue, maxValue)
+        if (bounded == value) return false
+        setValue(bounded, animate = true)
+        onValueChange?.invoke(value)
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED)
+        return true
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean = when (action) {
+        AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> changeValue(value + 1)
+        AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> changeValue(value - 1)
+        AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id -> {
+            val key = AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE
+            if (arguments?.containsKey(key) == true) {
+                val requested = arguments.getFloat(key)
+                requested.isFinite() && changeValue(requested.roundToInt())
+            } else false
+        }
+        else -> super.performAccessibilityAction(action, arguments)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP -> changeValue(value + 1)
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN -> changeValue(value - 1)
+        KeyEvent.KEYCODE_MOVE_HOME -> changeValue(minValue)
+        KeyEvent.KEYCODE_MOVE_END -> changeValue(maxValue)
+        else -> super.onKeyDown(keyCode, event)
+    }
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator = null
+        super.onDetachedFromWindow()
     }
 }

@@ -27,6 +27,7 @@ class EmojiFaceView @JvmOverloads constructor(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
     }
+    private val mouth = RectF()
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -45,8 +46,9 @@ class EmojiFaceView @JvmOverloads constructor(
 
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = size * 0.065f
+        mouth.set(cx - r * 0.5f, cy - r * 0.1f, cx + r * 0.5f, cy + r * 0.62f)
         canvas.drawArc(
-            RectF(cx - r * 0.5f, cy - r * 0.1f, cx + r * 0.5f, cy + r * 0.62f),
+            mouth,
             18f, 144f, false, paint,
         )
     }

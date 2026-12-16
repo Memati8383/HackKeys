@@ -15,6 +15,8 @@ data class Key(
     val hint: String? = null,
     val repeat: Boolean = false,
     val metaCtrl: Boolean = false,
+    /** Right-side Ctrl/Alt, so shortcuts can tell left from right meta. */
+    val right: Boolean = false,
     /** Internal action id for [KeyKind.CUSTOM] keys, e.g. `tool:next` or `indent`. */
     val cmd: String = "",
 ) {
@@ -28,8 +30,8 @@ object Keys {
         Key(label, KeyKind.ACTION, weight = weight, code = code, repeat = repeat)
     fun ctrl(label: String, code: Int): Key =
         Key(label, KeyKind.ACTION, code = code, metaCtrl = true)
-    fun mod(label: String, kind: KeyKind, weight: Float = 1.3f): Key =
-        Key(label, kind, weight = weight)
+    fun mod(label: String, kind: KeyKind, weight: Float = 1.3f, right: Boolean = false): Key =
+        Key(label, kind, weight = weight, right = right)
     fun custom(label: String, cmd: String, weight: Float = 1f): Key =
         Key(label, KeyKind.CUSTOM, weight = weight, cmd = cmd)
     fun gap(weight: Float = 0.5f): Key = Key("", KeyKind.GAP, weight = weight)

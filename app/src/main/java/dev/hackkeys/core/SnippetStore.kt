@@ -2,76 +2,30 @@ package dev.hackkeys.core
 
 import android.content.Context
 
-/** Trigger → expansion shortcuts, e.g. `gm=Günaydın`. */
+/** Android adapter for user-defined trigger expansions. */
 class SnippetStore(ctx: Context) {
+    private val storage = ctx.applicationContext.getSharedPreferences("hackkeys_snippets", Context.MODE_PRIVATE)
+    private val model = NamedTextModel(tokenNames = true)
+    val items: Map<String, String> get() = model.items
 
-    private val sp = ctx.applicationContext.getSharedPreferences("hackkeys_snippets", Context.MODE_PRIVATE)
-    val items = LinkedHashMap<String, String>()
+    init { if (storage.contains("items")) reload() else reset() }
 
-    init {
-        val raw = sp.getString("items", null)
-        if (raw == null) {
-            for (s in Data.defaultSnippets) parseInto(s)
-            save()
-        } else {
-            for (s in raw.split('\u0001')) parseInto(s)
-        }
-    }
-
-    private fun parseInto(row: String) {
-        val ix = row.indexOf('=')
-        if (ix <= 0) return
-        val trigger = row.substring(0, ix).trim()
-        val expansion = row.substring(ix + 1)
-        if (trigger.isNotEmpty()) items[trigger] = expansion
-    }
-
-    fun expand(token: String): String? {
-        items[token]?.let { return it }
-        // Triggers are matched case-insensitively so `GM` expands like `gm`.
-        val lower = token.lowercase()
-        for ((k, v) in items) if (k.lowercase() == lower) return v
-        return null
-    }
+    fun expand(token: String): String? = model.expand(token)
 
     fun add(trigger: String, expansion: String): Boolean {
-        val t = trigger.trim()
-        if (t.isEmpty() || t.contains(' ') || expansion.isEmpty()) return false
-        items[t] = expansion
+        if (!model.put(trigger, expansion)) return false
         save()
         return true
     }
 
-    fun remove(trigger: String) {
-        items.remove(trigger)
+    fun remove(trigger: String) { if (model.remove(trigger)) save() }
+    fun update(original: String, trigger: String, expansion: String): Boolean {
+        if (!model.update(original, trigger, expansion)) return false
         save()
+        return true
     }
-
-    /** Re-reads the store so a running IME sees edits made in the setup app. */
-    fun reload() {
-        items.clear()
-        for (s in (sp.getString("items", "") ?: "").split('\u0001')) parseInto(s)
-    }
-
-    /** Used by the JSON backup restore; drops the defaults for exactly what was saved. */
-    fun replaceAll(rows: Map<String, String>) {
-        items.clear()
-        items.putAll(rows.filter { it.key.isNotBlank() && it.value.isNotEmpty() })
-        save()
-    }
-
-    /** Restores the shipped defaults for the reset action. */
-    fun reset() {
-        sp.edit().clear().apply()
-        items.clear()
-        for (s in Data.defaultSnippets) parseInto(s)
-        save()
-    }
-
-    private fun save() {
-        sp.edit().putString(
-            "items",
-            items.entries.joinToString("\u0001") { "${it.key}=${it.value}" },
-        ).apply()
-    }
+    fun reload() { model.decode(storage.getString("items", "").orEmpty()) }
+    fun replaceAll(rows: Map<String, String>) { model.replace(rows); save() }
+    fun reset() { model.decode(Data.defaultSnippets.joinToString("\u0001")); save() }
+    private fun save() { storage.edit().putString("items", model.encode()).apply() }
 }

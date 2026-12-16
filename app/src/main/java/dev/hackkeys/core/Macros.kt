@@ -2,82 +2,45 @@ package dev.hackkeys.core
 
 import android.content.Context
 
-/**
- * Named key sequences. A macro is a plain string where `{TOKEN}` placeholders stand
- * for special keys, so it can be typed, edited and backed up as text:
- *
- * ```
- * git add -A && git commit -m "{ENTER}
- * ```
- *
- * Supported tokens: `{ENTER}` `{TAB}` `{ESC}` `{BACKSPACE}` `{DEL}` `{LEFT}`
- * `{RIGHT}` `{UP}` `{DOWN}` `{HOME}` `{END}` and `{CTRL+C}` style combinations.
- */
+/** Named sequences; playback syntax is interpreted by the input adapter. */
 class Macros(ctx: Context) {
+    private val storage = ctx.applicationContext.getSharedPreferences("hackkeys_macros", Context.MODE_PRIVATE)
+    private val model = NamedTextModel()
+    val items: Map<String, String> get() = model.items
 
-    private val sp = ctx.applicationContext.getSharedPreferences("hackkeys_macros", Context.MODE_PRIVATE)
-    val items = LinkedHashMap<String, String>()
+    init { if (storage.contains("items")) reload() else reset() }
 
-    init {
-        reload()
-        if (items.isEmpty()) {
-            for (row in DEFAULTS) parseInto(row)
-            save()
-        }
-    }
-
-    private fun parseInto(row: String) {
-        val ix = row.indexOf('=')
-        if (ix <= 0) return
-        val name = row.substring(0, ix).trim()
-        val body = row.substring(ix + 1)
-        if (name.isNotEmpty() && body.isNotEmpty()) items[name] = body
-    }
-
-    fun reload() {
-        items.clear()
-        for (s in (sp.getString("items", "") ?: "").split('\u0001')) parseInto(s)
-    }
+    fun reload() { model.decode(storage.getString("items", "").orEmpty()) }
 
     fun save(name: String, body: String): Boolean {
-        val n = name.trim()
-        if (n.isEmpty() || body.isEmpty()) return false
-        items[n] = body
-        save()
+        if (!model.put(name, body)) return false
+        persist()
         return true
     }
 
-    fun remove(name: String) {
-        if (items.remove(name) != null) save()
+    fun remove(name: String) { if (model.remove(name)) persist() }
+    fun update(original: String, name: String, body: String): Boolean {
+        if (!model.update(original, name, body)) return false
+        persist()
+        return true
+    }
+    fun replaceAll(rows: Map<String, String>) { model.replace(rows); persist() }
+    fun reset() {
+        model.decode("git durum=git status{ENTER}\u0001temizle=clear{ENTER}\u0001tarih=date{ENTER}")
+        persist()
     }
 
-    /** A short, human-name derived from what was recorded. */
     fun suggestName(body: String): String {
-        val flat = body.replace(Regex("\\{[A-Z0-9+]+\\}"), " ")
-            .replace('\n', ' ')
-            .trim()
-        val words = flat.split(Regex("\\s+")).filter { it.isNotEmpty() }.take(3)
-        val base = if (words.isEmpty()) "Makro" else words.joinToString(" ")
+        val base = body.replace(Regex("\\{[A-Z0-9+]+\\}"), " ")
+            .splitToSequence(Regex("\\s+")).filter { it.isNotEmpty() }.take(3)
+            .joinToString(" ").ifEmpty { "Makro" }
+            .replace('=', '-').replace('\u0001', ' ')
         var name = base.take(24)
-        var n = 2
-        while (items.containsKey(name)) {
-            name = "${base.take(20)} $n"
-            n++
-        }
+        var index = 2
+        val names = model.items.keys
+        while (name in names) name = "${base.take(20)} ${index++}"
         return name
     }
 
-    private fun save() {
-        sp.edit()
-            .putString("items", items.entries.joinToString("\u0001") { "${it.key}=${it.value}" })
-            .apply()
-    }
-
-    private companion object {
-        val DEFAULTS = listOf(
-            "git durum=git status{ENTER}",
-            "temizle=clear{ENTER}",
-            "tarih=date{ENTER}",
-        )
-    }
+    private fun persist() { storage.edit().putString("items", model.encode()).apply() }
 }

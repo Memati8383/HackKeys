@@ -9,6 +9,30 @@ import android.text.InputType
  */
 object InputRules {
 
+    /** Literal-address fields must keep the user's spelling and punctuation. */
+    fun allowsProse(type: Int): Boolean {
+        if (isPasswordType(type) || isNumericType(type)) return false
+        if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
+        return when (type and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_FILTER -> false
+            else -> true
+        }
+    }
+
+    fun canRecord(password: Boolean, incognito: Boolean, imeOptions: Int): Boolean =
+        !password && !incognito &&
+            (imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+
+    /** A double-space shortcut is valid only after prose, never after existing punctuation. */
+    fun canInsertPeriod(before: String): Boolean {
+        val text = before.trimEnd(' ')
+        return text.isNotEmpty() && (text.last().isLetterOrDigit() || text.last() in ")]\"'”’")
+    }
+
     /** True for any editor that must never learn, suggest or autocorrect. */
     fun isPasswordType(type: Int): Boolean {
         val cls = type and InputType.TYPE_MASK_CLASS

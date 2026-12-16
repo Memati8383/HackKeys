@@ -9,14 +9,14 @@ Hizmetleri'ne veya herhangi bir hesaba ihtiyaç duymaz.
 
 [Releases](https://github.com/Memati8383/HackKeys/releases/latest) sayfasından
 `app-release.apk` dosyasını indirin. Bu paket imzalıdır, R8 ile küçültülmüştür
-ve yaklaşık 0,11 MB'tır.
+ve 226.889 bayttır (yaklaşık 0,22 MB). Boyut derlemeye göre birkaç KB değişebilir.
 
 ### Kaynaktan derleme
 
 Gereksinimler:
 
 - JDK 17
-- Android SDK 35 (build-tools ve platform-tools)
+- Android SDK 36 (build-tools ve platform-tools)
 - Git
 
 ```bash

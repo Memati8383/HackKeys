@@ -17,6 +17,9 @@ class ModeIconView(
 ) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outer = Path()
+    private val bite = Path()
+    private val crescent = Path()
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -54,11 +57,12 @@ class ModeIconView(
             }
         } else {
             paint.style = Paint.Style.FILL
-            val outer = Path().apply { addCircle(cx, cy, r * 1.05f, Path.Direction.CW) }
-            val bite = Path().apply {
-                addCircle(cx + r * 0.62f, cy - r * 0.42f, r * 0.95f, Path.Direction.CW)
-            }
-            val crescent = Path().apply { op(outer, bite, Path.Op.DIFFERENCE) }
+            outer.rewind()
+            bite.rewind()
+            crescent.rewind()
+            outer.addCircle(cx, cy, r * 1.05f, Path.Direction.CW)
+            bite.addCircle(cx + r * 0.62f, cy - r * 0.42f, r * 0.95f, Path.Direction.CW)
+            crescent.op(outer, bite, Path.Op.DIFFERENCE)
             canvas.drawPath(crescent, paint)
         }
     }

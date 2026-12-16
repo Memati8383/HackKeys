@@ -7,12 +7,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayoutsTest {
+    private fun numeric(type: Int) = Layouts.rows(0, false, true, false, false, false, false, 0, false, true, type).flatten()
+    @Test fun phoneExposesDialingCharacters() {
+        val keys = numeric(android.text.InputType.TYPE_CLASS_PHONE)
+        for (c in "*#+") assertTrue(keys.any { it.label == c.toString() })
+        assertTrue(keys.any { it.kind == KeyKind.BACKSPACE })
+    }
+    @Test fun timeExposesColonWithoutChangingLayers() {
+        assertTrue(numeric(android.text.InputType.TYPE_CLASS_DATETIME).any { it.label == ":" })
+    }
+    @Test fun modifyPageExposesBoundedLineAndWrappingActions() {
+        val keys = toolKeys(Layouts.TOOL_MODIFY)
+        assertEquals("MOD", keys.first().label)
+        assertEquals(6, keys.count { it.cmd.startsWith("wrap:") })
+        assertTrue(keys.any { it.cmd == "line:delete" })
+        assertTrue(keys.any { it.cmd == "line:select" })
+    }
+    private fun toolKeys(page: Int) = Layouts.rows(
+        layer = Layouts.LAYER_LETTERS, turkish = false, compact = true,
+        numberRow = false, hintDigits = false, terminal = false, showTopRow = true,
+        toolPage = page, showCursorRow = false, numeric = false,
+    ).first()
+
+    @Test fun navigationPageHasSelectionAndExplicitEditingActions() {
+        val keys = toolKeys(Layouts.TOOL_NAV)
+        val commands = keys.map { it.cmd }.toSet()
+        assertTrue(commands.containsAll(listOf("select:toggle", "edit:all", "edit:copy", "edit:cut",
+            "edit:paste", "edit:undo", "edit:redo")))
+        assertEquals(4, keys.count { it.kind == KeyKind.ACTION && it.repeat })
+        assertEquals("NAV", keys.first().label)
+    }
+
+    @Test fun toolPagesKeepEqualKeyCountsAndHaveOneCycleButton() {
+        val sizes = (0 until Layouts.TOOL_PAGES).map { page ->
+            val keys = toolKeys(page)
+            assertEquals(1, keys.count { it.cmd == "tool:next" })
+            keys.size
+        }
+        assertEquals(1, sizes.distinct().size)
+    }
 
     private fun rows(
         turkish: Boolean = true,
         compact: Boolean = true,
         numberRow: Boolean = false,
         layer: Int = Layouts.LAYER_LETTERS,
+        full: Boolean = false,
+        pinned: List<String> = emptyList(),
     ) = Layouts.rows(
         layer = layer,
         turkish = turkish,
@@ -24,6 +65,8 @@ class LayoutsTest {
         toolPage = Layouts.TOOL_SHELL,
         showCursorRow = false,
         numeric = false,
+        full = full,
+        pinned = pinned,
     )
 
     private fun labels(rows: List<List<Key>>) = rows.flatMap { row -> row.map { it.label } }
@@ -69,8 +112,7 @@ class LayoutsTest {
     }
 
     @Test
-    fun numericModeReturnsTheNumpad() {
-        val rows = Layouts.rows(
+    fun numericModeReturnsTheNumpad() {        val rows = Layouts.rows(
             layer = Layouts.LAYER_LETTERS,
             turkish = false,
             compact = true,
@@ -85,5 +127,71 @@ class LayoutsTest {
         assertEquals(4, rows.size)
         val labels = labels(rows)
         for (c in "1234567890") assertTrue("missing $c", labels.contains(c.toString()))
+    }
+
+    @Test
+    fun fullLayoutAddsNumberRowAndDedicatedArrowCluster() {
+        val full = rows(full = true)
+        assertEquals(6, full.size)
+        assertTrue(labels(full).contains("1"))
+        for (arrow in listOf("←", "↑", "↓", "→")) {
+            assertTrue("missing $arrow", labels(full).contains(arrow))
+        }
+        val bottom = full.last()
+        assertTrue(bottom.any { it.kind == KeyKind.SPACE })
+        assertTrue(bottom.any { it.kind == KeyKind.ENTER })
+    }
+
+    @Test
+    fun fullLayoutKeepsDigitsOnTheSymbolsLayer() {
+        // Turning the number row on and then switching to ?123 must not swap the
+        // digits away on the layer where they are most used.
+        val symbols = rows(layer = Layouts.LAYER_SYMBOLS, full = true)
+        val top = symbols[0]
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), top.map { it.label })
+        assertTrue(labels(symbols).contains("("))
+    }
+
+    @Test
+    fun fullLayoutDoesNotStackArrowsOnTheFunctionLayer() {
+        val fn = rows(layer = Layouts.LAYER_FN, full = true)
+        assertEquals(5, fn.size)
+        assertTrue(fn.first().any { it.label == "F1" })
+    }
+
+    @Test
+    fun functionLayerExposesRightControlAndAlt() {
+        val fn = rows(layer = Layouts.LAYER_FN).flatten()
+        assertTrue(fn.any { it.kind == KeyKind.CTRL && it.right })
+        assertTrue(fn.any { it.kind == KeyKind.ALT && it.right })
+    }
+
+    @Test
+    fun pinnedMacrosGetTheirOwnToolPage() {
+        val keys = Layouts.rows(
+            layer = Layouts.LAYER_LETTERS, turkish = false, compact = true,
+            numberRow = false, hintDigits = false, terminal = true, showTopRow = true,
+            toolPage = Layouts.TOOL_USER, showCursorRow = false, numeric = false,
+            pinned = listOf("git durum", "temizle"),
+        ).first()
+        assertEquals("KEYS", keys.first().label)
+        assertEquals(13, keys.size)
+        assertTrue(keys.any { it.cmd == "macro:git durum" })
+        assertTrue(keys.any { it.cmd == "macro:temizle" })
+        assertEquals(10, keys.count { it.kind == KeyKind.GAP })
+    }
+
+    @Test
+    fun everyToolPageKeepsThirteenCellsWithPins() {
+        for (page in 0 until Layouts.TOOL_PAGES) {
+            val keys = Layouts.rows(
+                layer = Layouts.LAYER_LETTERS, turkish = false, compact = true,
+                numberRow = false, hintDigits = false, terminal = false, showTopRow = true,
+                toolPage = page, showCursorRow = false, numeric = false,
+                pinned = listOf("a", "b", "c", "d", "e", "f"),
+            ).first()
+            assertEquals("page $page", 13, keys.size)
+            assertEquals(1, keys.count { it.cmd == "tool:next" })
+        }
     }
 }

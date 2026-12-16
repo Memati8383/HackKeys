@@ -12,8 +12,8 @@ anlatır.
 | Öğrenilen kelimeler + bigramlar | `hackkeys_words` | Hayır | En fazla 2.500 + 2.500 kayıt |
 | Pano geçmişi + sabitler | `hackkeys_clip` | Hayır | Varsayılan 40, kod sınırı 100 |
 | Kısayollar (snippet) | `hackkeys_snippets` | Hayır | Tetikleyici → genişleme |
-| JSON yedeği | Senin seçtiğin dosya | Hayır | Şifrelenmez |
-| Ses kaydı | Sistem konuşma tanıma motoru | **Koşullu** | Aşağıya bakın |
+| JSON yedeği | Senin seçtiğin belge sağlayıcısı | Sağlayıcıya bağlı | Şifrelenmez; bulut sağlayıcısı seçebilirsin |
+| Ses girdisi | Cihaz içi konuşma tanıma motoru | Ağ motoruna geri dönüş yok | Android 12+ ve cihaz içi destek gerekir |
 
 Hiçbir veri HackKeys sunucusuna gitmez; böyle bir sunucu yoktur.
 
@@ -78,6 +78,11 @@ pano paneli bunu açıkça söyler; yeni kopyalanan metinler arşivlenmez.
 > Pano geçmişi düz `SharedPreferences` dosyasındadır (AndroidX olmadığı için
 > `EncryptedSharedPreferences` kullanılmıyor). Ortak kullanılan cihazlarda
 > kapatmanız önerilir.
+>
+> Araçlar (ör. base64, hash, JSON biçimlendirme) seçili metin yokken **sen
+> çalıştırdığında** girdi olarak panoyu okur; HackKeys panoyu kendiliğinden
+> okumaz veya arka planda izlemez. Panoyu hemen temizlemek için
+> **Sistem → Panoyu temizle** kullanılabilir.
 
 ## Yazım motoru izolasyonu
 
@@ -93,24 +98,26 @@ Parola alanları yalnızca panoda değil, yazım motorunda da izole edilir:
 
 ## Sesle yazma
 
-Ses tanıma, cihazdaki **sistem `SpeechRecognizer`** motoruna devredilir.
+Ses tanıma yalnız **cihaz içi `SpeechRecognizer`** API'si ile başlatılır.
 HackKeys'in kendisi ses kaydetmez ve saklamaz.
 
-- İstek `EXTRA_PREFER_OFFLINE=true` ile yapılır.
-- Ancak bazı üreticilerin motorları çevrimdışı model yoksa sesi **buluta
-  gönderebilir**. Bunu HackKeys kontrol edemez; panelde bu uyarı yazar.
+- Android 12'den eski cihazlarda veya cihaz içi motor yoksa işlem başlatılmaz.
+- Genel sistem/ağ tanıyıcısına geri dönüş yapılmaz.
+- Parola alanları ve gizli modda ses başlatılmaz.
 - Dil seçenekleri: `tr-TR`, `en-US`, `en-GB`.
-- Daha katı gizlilik istiyorsanız ses panelini hiç kullanmayın veya cihaz
-  ayarlarından çevrimdışı tanımayı zorunlu kılın.
+- Motorun ilgili dil modeli yoksa hata alınabilir; model indirme başlatılmaz.
 
 ## JSON yedeği
 
 **AYARLAR → VERİ → Yedekle / geri yükle** ile oluşturulan dosya:
 
-- `prefs` (ayarlar), `snippets` (kısayollar) ve `clipboard` (pano + sabitler)
+- `prefs` (ayarlar), `snippets` (kısayollar), `macros` ve `clipboard` (pano + sabitler)
   bölümlerini içerir.
 - **Öğrenilen kelimeleri ve bigramları içermez.**
 - Şifrelenmez. Pano geçmişi içerdiği için güvenli bir yerde saklayın.
+- Okuma/yazma sınırı 2.000.000 UTF-8 bayttır. Daha büyük yedek hedef dosya
+  açılmadan reddedilir; büyük depolar için parçalı yedek henüz yoktur.
+- Pano kapasitesini aşan dosya sessiz kırpılmaz, uygulanmadan reddedilir.
 - Yalnızca senin seçtiğin dosyaya yazılır; uygulama kendi kendine dosya okumaz
   veya yüklemez.
 

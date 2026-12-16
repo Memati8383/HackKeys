@@ -13,6 +13,7 @@ import android.os.Looper
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -22,7 +23,7 @@ import dev.hackkeys.core.Themes
 
 /**
  * Canvas-based key surface. One View draws the whole keyboard, which keeps the view
- * tree flat and typing at 60/120 fps even on low-end devices.
+ * tree flat. Device frame timing is measured separately from this architecture.
  */
 class KeyCanvas @JvmOverloads constructor(
     context: Context,
@@ -36,6 +37,7 @@ class KeyCanvas @JvmOverloads constructor(
         fun onBackspaceWord()
         fun onFeedback()
         fun onLongPress(key: Key)
+        fun onRepeatKey(key: Key, ctrl: Boolean, alt: Boolean, shift: Boolean) { onKey(key) }
     }
 
     private data class Cell(val key: Key, val rect: RectF)
@@ -45,16 +47,21 @@ class KeyCanvas @JvmOverloads constructor(
         set(v) { field = v; invalidate() }
 
     var shiftOn = false
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; labelsChanged() }
     var capsOn = false
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; labelsChanged() }
     var ctrlOn = false
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; labelsChanged() }
     var altOn = false
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; labelsChanged() }
+    var ctrlRightOn = false
+        set(v) { field = v; labelsChanged() }
+    var altRightOn = false
+        set(v) { field = v; labelsChanged() }
     var turkish = false
         set(v) { field = v; invalidate() }
     var uiLang = "tr"
+    var enterDescription = ""
     var previewEnabled = true
     var trailEnabled = true
     var glideEnabled = true
@@ -97,6 +104,7 @@ class KeyCanvas @JvmOverloads constructor(
 
     private val handler = Handler(Looper.getMainLooper())
     private var pressed: Cell? = null
+    private var activePointerId = -1
     private var downX = 0f
     private var downY = 0f
     private var lastX = 0f
@@ -113,10 +121,36 @@ class KeyCanvas @JvmOverloads constructor(
     private var glidePath = StringBuilder()
     private val glidePoints = ArrayList<Pair<Float, Float>>(64)
     private var hoveredVirtualId = -1
+    private var focusedVirtualId = -1
+    private var keyboardVirtualId = -1
+
+    private fun labelsChanged() {
+        invalidate()
+        notifyContentChanged()
+    }
+
+    /**
+     * Rebuilds invalidate every virtual key id, and the accessibility client only
+     * refreshes cached children when the change carries [AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE].
+     * Without that type the client keeps the previous layer's key nodes and mixes two
+     * layouts together, so also bypass the `isEnabled` shortcut: UiAutomation (and some
+     * TalkBack builds) never report the manager as enabled.
+     */
+    private fun notifyContentChanged() {
+        if (!isAttachedToWindow) return
+        val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        event.packageName = context.packageName
+        event.className = "android.inputmethodservice.KeyboardView"
+        event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+        sendAccessibilityEventUnchecked(event)
+    }
 
     private var spaceAnchorX = 0f
     private var spaceMoved = false
     private var backspaceSwipe = false
+    private var repeatCtrl = false
+    private var repeatAlt = false
+    private var repeatShift = false
 
     private val longPressRunnable = Runnable {
         val cell = pressed ?: return@Runnable
@@ -125,7 +159,7 @@ class KeyCanvas @JvmOverloads constructor(
         val alts = cell.key.alt
         if (!alts.isNullOrEmpty()) {
             altChars = cell.key.label + alts
-            altSel = 0
+            altSel = 1
             buildAltCells()
             listener?.onFeedback()
             invalidate()
@@ -138,20 +172,24 @@ class KeyCanvas @JvmOverloads constructor(
         override fun run() {
             val cell = pressed ?: return
             if (!cell.key.repeat || suppressTap) return
-            listener?.onKey(cell.key)
-            handler.postDelayed(this, 55)
+            listener?.onRepeatKey(cell.key, repeatCtrl, repeatAlt, repeatShift)
+            if (pressed === cell && !suppressTap) handler.postDelayed(this, 55)
         }
     }
 
     fun setRows(newRows: List<List<Key>>) {
+        if (focusedVirtualId != -1) {
+            sendVirtualEvent(focusedVirtualId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+            focusedVirtualId = -1
+        }
+        resetTouchState()
         rows = newRows
+        keyboardVirtualId = -1
         hoveredVirtualId = -1
         buildCells()
         requestLayout()
         invalidate()
-        if (accessibility?.isEnabled == true) {
-            sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
-        }
+        notifyContentChanged()
     }
 
     fun refreshLabels() {
@@ -163,8 +201,8 @@ class KeyCanvas @JvmOverloads constructor(
         if (width == 0 || height == 0 || rows.isEmpty()) return
         val gap = gapPx.toFloat()
         val available = width - gap * 2f
-        val rowH = if (keyHeightPx > 0) keyHeightPx.toFloat()
-        else (height - gap * (rows.size + 1)) / rows.size
+        val rowH = minOf(if (keyHeightPx > 0) keyHeightPx.toFloat() else dp(50f),
+            ((height - gap * (rows.size + 1)) / rows.size).coerceAtLeast(1f))
         var y = gap
         for (row in rows) {
             val sum = row.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.01f)
@@ -214,8 +252,8 @@ class KeyCanvas @JvmOverloads constructor(
 
     private fun isActive(key: Key): Boolean = when (key.kind) {
         KeyKind.SHIFT -> shiftOn || capsOn
-        KeyKind.CTRL -> ctrlOn
-        KeyKind.ALT -> altOn
+        KeyKind.CTRL -> ctrlOn && key.right == ctrlRightOn
+        KeyKind.ALT -> altOn && key.right == altRightOn
         else -> false
     }
 
@@ -235,6 +273,8 @@ class KeyCanvas @JvmOverloads constructor(
         canvas.drawRoundRect(r, radiusPx, radiusPx, fill)
 
         val border = when {
+            (focusedVirtualId > 0 && cells.getOrNull(focusedVirtualId - 1) === cell) ||
+                (hasFocus() && keyboardVirtualId > 0 && cells.getOrNull(keyboardVirtualId - 1) === cell) -> palette.accent
             active -> palette.accent
             key.kind == KeyKind.ENTER -> 0
             palette.light -> Themes.blend(palette.line, palette.text, 0.10f)
@@ -282,7 +322,8 @@ class KeyCanvas @JvmOverloads constructor(
             label.length <= 5 -> 0.18f
             else -> 0.145f
         }
-        text.textSize = keyHeightPx * base * fontScale * 1.18f
+        text.textSize = minOf(r.height() * 0.65f, keyHeightPx * base * fontScale * 1.18f * resources.configuration.fontScale)
+        if (text.measureText(label) > r.width() - dp(4f)) text.textSize *= ((r.width() - dp(4f)) / text.measureText(label)).coerceAtLeast(0.1f)
         val fm = text.fontMetrics
         canvas.drawText(label, r.centerX(), r.centerY() - (fm.ascent + fm.descent) / 2f, text)
 
@@ -398,6 +439,56 @@ class KeyCanvas @JvmOverloads constructor(
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                activePointerId = e.getPointerId(0)
+                return dispatchPointer(e, 0, MotionEvent.ACTION_DOWN)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Commit the older press in down order, even when fingers lift in
+                // the opposite order. Only the newest finger owns gesture/repeat.
+                if (activePointerId != -1) {
+                    val oldIndex = e.findPointerIndex(activePointerId)
+                    if (oldIndex >= 0) dispatchPointer(e, oldIndex, MotionEvent.ACTION_UP)
+                }
+                activePointerId = e.getPointerId(e.actionIndex)
+                dispatchPointer(e, e.actionIndex, MotionEvent.ACTION_DOWN)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val index = e.findPointerIndex(activePointerId)
+                if (index >= 0) dispatchPointer(e, index, MotionEvent.ACTION_MOVE)
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (e.getPointerId(e.actionIndex) == activePointerId) {
+                    dispatchPointer(e, e.actionIndex, MotionEvent.ACTION_UP)
+                    activePointerId = -1
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                activePointerId = -1
+                return handleSingleTouch(e)
+            }
+        }
+        return super.onTouchEvent(e)
+    }
+
+    private fun dispatchPointer(source: MotionEvent, index: Int, action: Int): Boolean {
+        val event = MotionEvent.obtain(source.downTime, source.eventTime, action,
+            source.getX(index), source.getY(index), source.metaState)
+        return try { handleSingleTouch(event) } finally { event.recycle() }
+    }
+
+    override fun performClick(): Boolean {
+        // Individual keys are exposed through KeyNodeProvider. Host clicks only
+        // dispatch the platform click event, never a second character.
+        super.performClick()
+        return true
+    }
+
+    private fun handleSingleTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
                 val cell = keyAt(e.x, e.y) ?: return false
                 resetTouchState()
                 pressed = cell
@@ -412,7 +503,11 @@ class KeyCanvas @JvmOverloads constructor(
 
                 listener?.onFeedback()
                 if (cell.key.repeat) {
+                    repeatCtrl = ctrlOn
+                    repeatAlt = altOn
+                    repeatShift = shiftOn || capsOn
                     listener?.onKey(cell.key)
+                    if (pressed !== cell) return true
                     sentOnDown = true
                     handler.postDelayed(repeatRunnable, 380)
                 }
@@ -458,13 +553,30 @@ class KeyCanvas @JvmOverloads constructor(
                     handler.removeCallbacks(repeatRunnable)
                 }
 
+                if (cell.key.repeat && !cell.rect.contains(e.x, e.y)) {
+                    handler.removeCallbacks(repeatRunnable)
+                    suppressTap = true
+                }
+
+                if (!glideEnabled && !cell.key.repeat && cell.key.kind != KeyKind.SPACE && moved) {
+                    val target = keyAt(e.x, e.y)
+                    handler.removeCallbacks(longPressRunnable)
+                    pressed = target
+                    if (target == null) suppressTap = true
+                }
+
                 if (glideEnabled && cell.key.isLetter && altChars == null) {
                     if (Math.abs(dx) > dp(10f) || Math.abs(dy) > dp(10f)) gliding = true
                     if (gliding) {
-                        glidePoints.add(e.x to e.y)
+                        if (glidePoints.size >= 256) {
+                            val reduced = glidePoints.filterIndexed { i, _ -> i % 2 == 0 }
+                            glidePoints.clear(); glidePoints.addAll(reduced)
+                        }
+                        if (glidePoints.lastOrNull()?.let { kotlin.math.abs(it.first - e.x) + kotlin.math.abs(it.second - e.y) > dp(2f) } != false)
+                            glidePoints.add(e.x to e.y)
                         val hit = keyAt(e.x, e.y)
                         if (hit != null && hit.key.isLetter && glidePath.lastOrNull() != hit.key.label[0]) {
-                            glidePath.append(hit.key.label)
+                            if (glidePath.length < 128) glidePath.append(hit.key.label)
                         }
                     }
                 }
@@ -489,6 +601,7 @@ class KeyCanvas @JvmOverloads constructor(
                         listener?.onBackspaceWord()
                     } else if (!suppressTap && !longPressed && !sentOnDown) {
                         listener?.onKey(cell.key)
+                        performClick()
                     }
                 }
                 resetTouchState()
@@ -522,7 +635,9 @@ class KeyCanvas @JvmOverloads constructor(
         handler.removeCallbacks(repeatRunnable)
     }
 
-    private fun keyAt(x: Float, y: Float): Cell? = cells.firstOrNull { it.rect.contains(x, y) }
+    private fun keyAt(x: Float, y: Float): Cell? = cells.firstOrNull {
+        it.key.kind != KeyKind.GAP && it.rect.contains(x, y)
+    }
 
     private fun altIndexAt(x: Float): Int {
         for (i in altCells.indices) if (x <= altCells[i].right) return i
@@ -591,7 +706,7 @@ class KeyCanvas @JvmOverloads constructor(
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = "android.inputmethodservice.KeyboardView"
-        for (i in cells.indices) info.addChild(this, i + 1)
+        for (i in cells.indices) if (cells[i].key.kind != KeyKind.GAP) info.addChild(this, i + 1)
     }
 
     private inner class KeyNodeProvider : AccessibilityNodeProvider() {
@@ -602,15 +717,19 @@ class KeyCanvas @JvmOverloads constructor(
                 return info
             }
             val cell = cells.getOrNull(virtualViewId - 1) ?: return null
+            if (cell.key.kind == KeyKind.GAP) return null
             @Suppress("DEPRECATION")
             val info = AccessibilityNodeInfo.obtain(this@KeyCanvas, virtualViewId)
             info.packageName = getContext().packageName
             info.className = "android.widget.Button"
             info.contentDescription = describeKey(cell.key)
-            info.isEnabled = true
+            info.isEnabled = isEnabled
+            info.isVisibleToUser = isShown
+            info.isAccessibilityFocused = focusedVirtualId == virtualViewId
             info.isClickable = true
             info.isFocusable = true
-            info.isSelected = pressed === cell
+            info.isFocused = hasFocus() && keyboardVirtualId == virtualViewId
+            info.isSelected = isActive(cell.key)
             info.setParent(this@KeyCanvas)
             val local = android.graphics.Rect()
             cell.rect.round(local)
@@ -621,14 +740,48 @@ class KeyCanvas @JvmOverloads constructor(
             screen.offset(loc[0], loc[1])
             info.setBoundsInScreen(screen)
             info.addAction(AccessibilityNodeInfo.ACTION_CLICK)
-            info.addAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
-            info.addAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+            if (cell.key.kind in setOf(KeyKind.SHIFT, KeyKind.CTRL, KeyKind.ALT, KeyKind.SPACE) || cell.key.cmd == "tool:next")
+                info.addAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            info.addAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            info.addAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS)
+            cell.key.alt?.forEachIndexed { index, character ->
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(0x01000000 + index, character.toString()))
+            }
+            info.addAction(if (focusedVirtualId == virtualViewId)
+                AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS
+            else AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
             return info
         }
 
+        override fun findFocus(focus: Int): AccessibilityNodeInfo? =
+            if (focus == AccessibilityNodeInfo.FOCUS_INPUT && hasFocus() && keyboardVirtualId > 0)
+                createAccessibilityNodeInfo(keyboardVirtualId)
+            else if (focus == AccessibilityNodeInfo.FOCUS_ACCESSIBILITY && focusedVirtualId != -1)
+                createAccessibilityNodeInfo(focusedVirtualId) else null
+
         override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
             val cell = cells.getOrNull(virtualViewId - 1) ?: return false
+            if (!isEnabled || cell.key.kind == KeyKind.GAP) return false
+            if (action >= 0x01000000) {
+                val character = cell.key.alt?.getOrNull(action - 0x01000000) ?: return false
+                listener?.onFeedback()
+                listener?.onKey(cell.key.copy(label = character.toString(), alt = null))
+                sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_CLICKED)
+                return true
+            }
             return when (action) {
+                AccessibilityNodeInfo.ACTION_FOCUS -> {
+                    keyboardVirtualId = virtualViewId
+                    requestFocus()
+                    invalidate()
+                    true
+                }
+                AccessibilityNodeInfo.ACTION_CLEAR_FOCUS -> {
+                    keyboardVirtualId = -1
+                    clearFocus()
+                    invalidate()
+                    true
+                }
                 AccessibilityNodeInfo.ACTION_CLICK -> {
                     listener?.onFeedback()
                     listener?.onKey(cell.key)
@@ -637,17 +790,27 @@ class KeyCanvas @JvmOverloads constructor(
                     true
                 }
                 AccessibilityNodeInfo.ACTION_LONG_CLICK -> {
+                    if (cell.key.kind !in setOf(KeyKind.SHIFT, KeyKind.CTRL, KeyKind.ALT, KeyKind.SPACE) && cell.key.cmd != "tool:next") return false
                     listener?.onFeedback()
                     listener?.onLongPress(cell.key)
                     sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_LONG_CLICKED)
                     true
                 }
                 AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> {
+                    if (focusedVirtualId == virtualViewId) return false
+                    if (focusedVirtualId != -1) {
+                        sendVirtualEvent(focusedVirtualId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                    }
+                    focusedVirtualId = virtualViewId
                     sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+                    invalidate()
                     true
                 }
                 AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
+                    if (focusedVirtualId != virtualViewId) return false
+                    focusedVirtualId = -1
                     sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+                    invalidate()
                     true
                 }
                 else -> false
@@ -670,19 +833,105 @@ class KeyCanvas @JvmOverloads constructor(
         val tr = uiLang == "tr"
         return when (key.kind) {
             KeyKind.SPACE -> if (tr) "boşluk" else "space"
-            KeyKind.ENTER -> if (tr) "enter" else "enter"
+            KeyKind.ENTER -> enterDescription.ifEmpty { "enter" }
             KeyKind.BACKSPACE -> if (tr) "geri silme" else "backspace"
             KeyKind.SHIFT -> if (tr) "shift" else "shift"
-            KeyKind.CTRL -> if (tr) "kontrol" else "control"
-            KeyKind.ALT -> "alt"
+            KeyKind.CTRL -> when {
+                !key.right -> if (tr) "kontrol" else "control"
+                tr -> "sağ kontrol" else -> "right control"
+            }
+            KeyKind.ALT -> if (key.right) (if (tr) "sağ alt" else "right alt") else "alt"
             KeyKind.EMOJI -> "emoji"
             KeyKind.LAYER -> if (tr) "katman ${key.label}" else "switch layer ${key.label}"
-            KeyKind.CUSTOM -> key.label
-            else -> key.label
+            KeyKind.CUSTOM -> when (key.cmd) {
+                "select:toggle" -> if (tr) "SEL, seçim modunu aç veya kapat" else "SEL, toggle selection mode"
+                "edit:all" -> if (tr) "All, tümünü seç" else "All, select all"
+                "edit:copy" -> if (tr) "Copy, kopyala" else "Copy"
+                "edit:cut" -> if (tr) "Cut, kes" else "Cut"
+                "edit:paste" -> if (tr) "Paste, yapıştır" else "Paste"
+                "edit:undo" -> if (tr) "Undo, geri al" else "Undo"
+                "edit:redo" -> if (tr) "Redo, yinele" else "Redo"
+                "dup" -> if (tr) "Dup, seçimi veya satırı çoğalt" else "Dup, duplicate selection or line"
+                "comment" -> if (tr) "Yorumu aç veya kapat" else "Toggle line comment"
+                "indent" -> if (tr) "Girintiyi artır" else "Indent"
+                "dedent" -> if (tr) "Girintiyi azalt" else "Dedent"
+                "line:delete" -> if (tr) "DelLn, satırı sil" else "DelLn, delete line"
+                "line:select" -> if (tr) "SelLn, satırı seç" else "SelLn, select line"
+                "wrap:(" -> if (tr) "Seçimi yuvarlak paranteze al" else "Wrap selection in parentheses"
+                "wrap:[" -> if (tr) "Seçimi köşeli paranteze al" else "Wrap selection in square brackets"
+                "wrap:{" -> if (tr) "Seçimi süslü paranteze al" else "Wrap selection in braces"
+                "wrap:\"" -> if (tr) "Seçimi çift tırnağa al" else "Wrap selection in double quotes"
+                "wrap:'" -> if (tr) "Seçimi tek tırnağa al" else "Wrap selection in single quotes"
+                "wrap:`" -> if (tr) "Seçimi ters tırnağa al" else "Wrap selection in backticks"
+                else -> if (key.cmd.startsWith("macro:"))
+                    (if (tr) "Makro " else "Macro ") + key.cmd.removePrefix("macro:")
+                else key.label
+            }
+            KeyKind.ACTION -> when (key.code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (tr) "sol ok" else "left arrow"
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (tr) "sağ ok" else "right arrow"
+                KeyEvent.KEYCODE_DPAD_UP -> if (tr) "yukarı ok" else "up arrow"
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (tr) "aşağı ok" else "down arrow"
+                KeyEvent.KEYCODE_MOVE_HOME -> if (tr) "satır başı" else "home"
+                KeyEvent.KEYCODE_MOVE_END -> if (tr) "satır sonu" else "end"
+                else -> key.label
+            }
+            else -> if ((shiftOn || capsOn) && key.isLetter) upper(key.label) else key.label
         }
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_SPACE) return true
+        if (keyCode == KeyEvent.KEYCODE_TAB) {
+            val ids = cells.indices.filter { cells[it].key.kind != KeyKind.GAP }.map { it + 1 }
+            val position = ids.indexOf(keyboardVirtualId)
+            val next = if (position < 0) (if (event.isShiftPressed) ids.lastIndex else 0) else position + if (event.isShiftPressed) -1 else 1
+            if (next !in ids.indices) return super.onKeyDown(keyCode, event)
+            keyboardVirtualId = ids[next]
+            sendVirtualEvent(keyboardVirtualId, AccessibilityEvent.TYPE_VIEW_FOCUSED)
+            invalidate()
+            return true
+        }
+        if (keyCode !in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+            return super.onKeyDown(keyCode, event)
+        val current = cells.getOrNull(keyboardVirtualId - 1)
+        val choices = cells.withIndex().filter { it.value.key.kind != KeyKind.GAP }
+        val next = if (current == null) choices.firstOrNull() else choices.filter {
+            val dx = it.value.rect.centerX() - current.rect.centerX()
+            val dy = it.value.rect.centerY() - current.rect.centerY()
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> dx < -1 && kotlin.math.abs(dy) < 1
+                KeyEvent.KEYCODE_DPAD_RIGHT -> dx > 1 && kotlin.math.abs(dy) < 1
+                KeyEvent.KEYCODE_DPAD_UP -> dy < -1
+                else -> dy > 1
+            }
+        }.minByOrNull {
+            kotlin.math.abs(it.value.rect.centerX() - current.rect.centerX()) +
+                kotlin.math.abs(it.value.rect.centerY() - current.rect.centerY()) * 3
+        }
+        if (next != null) {
+            keyboardVirtualId = next.index + 1
+            sendVirtualEvent(keyboardVirtualId, AccessibilityEvent.TYPE_VIEW_FOCUSED)
+            invalidate()
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode in setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SPACE)) {
+            if (!event.isCanceled) {
+                val id = if (keyboardVirtualId > 0) keyboardVirtualId else cells.indexOfFirst { it.key.kind != KeyKind.GAP } + 1
+                nodeProvider.performAction(id, AccessibilityNodeInfo.ACTION_CLICK, null)
+            }
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onDetachedFromWindow() {
+        resetTouchState()
+        hoveredVirtualId = -1
+        focusedVirtualId = -1
         handler.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
     }

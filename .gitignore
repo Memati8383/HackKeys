@@ -33,3 +33,6 @@ ref/
 .tmp-*
 *.log
 *.hprof
+
+# Local audit evidence: captured test/lint/build output, never shipped
+audit-*.txt

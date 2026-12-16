@@ -8,14 +8,15 @@ tasarım kararlarını açıklar.
 
 | Ölçü | Değer |
 | --- | --- |
-| Uygulama Kotlin dosyası | 18 |
-| Uygulama kodu | ~5.400 satır |
-| Test dosyası | 3 (16 test) |
+| Uygulama Kotlin dosyası | 51 |
+| Uygulama kodu | ~10.000 satır (51 Kotlin dosyası) |
+| Test dosyası | 31 birim testi dosyası (208 test) + 3 cihaz kabul testi dosyası (23 senaryo) |
 | Çalışma zamanı bağımlılığı | 0 |
-| minSdk / target / compile | 26 / 35 / 35 |
-| Sürüm | 5.2.0 (versionCode 520) |
+| minSdk / target / compile | 26 / 36 / 36 |
+| Sürüm | 5.3.0 (versionCode 530) |
 | Debug APK | ~1 MB |
-| Release APK | ~0,11 MB (R8, imzalı) |
+| Release APK | 226.889 bayt (~0,22 MB, R8, imzalı) |
+| Release AAB | 424.659 bayt |
 | AGP / Kotlin / Gradle | 8.7.2 / 1.9.24 / 8.14.8 |
 | JDK | 17 |
 
@@ -55,11 +56,13 @@ testleri emülatörsüz çalışır.
 
 | Dosya | Sorumluluk |
 | --- | --- |
-| `ime/Keys.kt` | `Key`, `KeyKind`; tuş fabrikaları (`ch`, `shift`, `backspace`…) |
-| `ime/Layouts.kt` | Katman başına satır üretimi; sayı/imleç/terminal satırları, numpad |
+| `ime/Keys.kt` | `Key`, `KeyKind`; tuş fabrikaları (`ch`, `shift`, `backspace`…), sağ taraf bayrağı |
+| `ime/Layouts.kt` | Katman başına satır üretimi; sayı/imleç/terminal satırları, tam düzen, 6 araç sayfası, numpad |
 | `ime/KeyCanvas.kt` | Çizim, dokunma, uzun basış, aksan popup'ı, glide, erişilebilirlik |
 | `ime/HackIme.kt` | `InputMethodService`; metin girişi, paneller, pano dinleyicisi, ses |
-| `core/Prefs.kt` | Tüm kalıcı ayarlar; `hackkeys_v5` |
+| `core/Prefs.kt` | Tüm kalıcı ayarlar; `hackkeys_v5`, tam düzen ve sabit makrolar |
+| `core/ModifierState.kt` | Sol/sağ Ctrl–Alt meta bitleri ve durum çipi etiketi |
+| `core/PinnedKeys.kt` | Klavyeye sabitlenen makro adları; en fazla 6, `\u0001` ayraçlı |
 | `core/InputRules.kt` | Parola/sayısal alan tespiti; öneri ve öğrenme izolasyonu |
 | `core/Themes.kt` | 8 palet, vurgu rengi, renk yardımcıları |
 | `core/Data.kt` | Aksanlar, sözlük tohumları, komutlar, emoji, varsayılan kısayollar |
@@ -141,7 +144,7 @@ yansır.
 {
   "app": "HackKeys",
   "schema": 1,
-  "version": "5.2.0",
+  "version": "5.3.0",
   "prefs": { "theme": { "s": "graphite" }, "sound": { "b": true } },
   "snippets": { "gm": "Günaydın 👋" },
   "clipboard": { "items": [], "pins": [] }

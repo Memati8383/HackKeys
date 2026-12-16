@@ -41,6 +41,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import dev.hackkeys.core.ClipboardStore
+import dev.hackkeys.core.Macros
+import dev.hackkeys.core.MacroProgram
+import dev.hackkeys.core.PaletteSearch
 import dev.hackkeys.core.Palette
 import dev.hackkeys.core.Prefs
 import dev.hackkeys.core.SnippetStore
@@ -92,6 +95,10 @@ class MainActivity : Activity() {
     private lateinit var sheet: FrameLayout
 
     private var sheetOpen = false
+    private var fileOperationRunning = false
+    private var sheetReturnFocus: View? = null
+    private val sheetBackgroundFocus = LinkedHashMap<ViewGroup, Int>()
+    private val sheetBackgroundAccessibility = LinkedHashMap<View, Int>()
     private var testField: EditText? = null
     private var stats: TextView? = null
     private var previewHeight: TextView? = null
@@ -127,6 +134,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        tab = savedInstanceState?.getInt("selectedTab", 0)?.coerceIn(0, 2) ?: 0
         build()
         if (intent?.getBooleanExtra("request_mic", false) == true && !micGranted()) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7)
@@ -139,6 +147,12 @@ class MainActivity : Activity() {
         if (intent?.getBooleanExtra("request_mic", false) == true && !micGranted()) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("selectedTab", tab)
+        // Input drafts are intentionally not copied into saved-state parcels.
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -162,28 +176,53 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (fileOperationRunning) {
+            toast(s("Dosya işlemi sürüyor", "A file operation is already running"))
+            return
+        }
         when (requestCode) {
             RC_BACKUP -> {
                 val json = backupJson()
-                val ok = runCatching {
-                    contentResolver.openOutputStream(uri, "wt")?.use {
-                        it.write(json.toByteArray(Charsets.UTF_8))
-                    } != null
-                }.getOrDefault(false)
-                closeSheet()
-                toast(
-                    if (ok) s("Yedek yazıldı", "Backup written")
-                    else s("Yedek yazılamadı", "Could not write backup"),
-                )
+                fileOperationRunning = true
+                Thread({
+                    val result = runCatching {
+                        // Validate before opening/truncating the destination document.
+                        val bytes = dev.hackkeys.core.BackupIO.encode(json)
+                        requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                    }
+                    runOnUiThread {
+                        fileOperationRunning = false
+                        if (!isFinishing && !isDestroyed) {
+                            closeSheet()
+                            toast(if (result.isSuccess) s("Yedek yazıldı", "Backup written")
+                                else s("Yedek yazılamadı; dosya boyutunu ve erişimi kontrol et", "Backup not written; check size and access"))
+                        }
+                    }
+                }, "HackKeys-backup").start()
             }
             RC_RESTORE -> {
+                fileOperationRunning = true
+                Thread({
                 val text = runCatching {
-                    contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    contentResolver.openInputStream(uri)?.use {
+                        dev.hackkeys.core.BackupIO.read(it)
+                    }
                 }.getOrNull()
-                val parsed = runCatching { JSONObject(text ?: "") }.getOrNull()
-                closeSheet()
-                if (parsed == null) toast(s("Dosya okunamadı", "Could not read the file"))
-                else confirmRestore(parsed)
+                val parsed = runCatching {
+                    JSONObject(text ?: "").also {
+                        require(it.getString("app") == "HackKeys" && it.getInt("schema") == 1)
+                        require(it.get("prefs") is JSONObject)
+                    }
+                }.getOrNull()
+                runOnUiThread {
+                    fileOperationRunning = false
+                    if (!isFinishing && !isDestroyed) {
+                        closeSheet()
+                        if (parsed == null) toast(s("Dosya okunamadı", "Could not read the file"))
+                        else confirmRestore(parsed)
+                    }
+                }
+                }, "HackKeys-restore").start()
             }
         }
     }
@@ -498,6 +537,18 @@ class MainActivity : Activity() {
         subtitle: String? = null,
     ) {
         val slide = !sheetOpen
+        if (slide) sheetReturnFocus = currentFocus
+        for (i in 0 until root.childCount) {
+            val child = root.getChildAt(i)
+            if (child !== sheet && child !== sheetScrim) {
+                if (child !in sheetBackgroundAccessibility) sheetBackgroundAccessibility[child] = child.importantForAccessibility
+                child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                if (child is ViewGroup) {
+                    if (child !in sheetBackgroundFocus) sheetBackgroundFocus[child] = child.descendantFocusability
+                    child.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                }
+            }
+        }
         sheet.removeAllViews()
         (sheet.layoutParams as FrameLayout.LayoutParams).apply {
             height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -565,6 +616,9 @@ class MainActivity : Activity() {
         sheetScrim.visibility = View.VISIBLE
         sheet.visibility = View.VISIBLE
         sheetOpen = true
+        if (android.os.Build.VERSION.SDK_INT >= 28) sheet.accessibilityPaneTitle = title
+        close.requestFocus()
+        if (android.os.Build.VERSION.SDK_INT < 28) titleView.announceForAccessibility(title)
         if (slide) {
             sheetScrim.alpha = 0f
             sheetScrim.animate().alpha(1f).setDuration(Motion.ms(190)).start()
@@ -581,6 +635,12 @@ class MainActivity : Activity() {
     private fun closeSheet() {
         if (!sheetOpen) return
         sheetOpen = false
+        sheetBackgroundFocus.forEach { (view, mode) -> view.descendantFocusability = mode }
+        sheetBackgroundFocus.clear()
+        sheetBackgroundAccessibility.forEach { (view, mode) -> view.importantForAccessibility = mode }
+        sheetBackgroundAccessibility.clear()
+        sheetReturnFocus?.takeIf { it.isAttachedToWindow }?.requestFocus()
+        sheetReturnFocus = null
         sheet.animate().cancel()
         sheetScrim.animate().cancel()
         sheetScrim.animate().alpha(0f).setDuration(Motion.ms(160)).withEndAction {
@@ -621,6 +681,9 @@ class MainActivity : Activity() {
 
     private fun sheetField(hint: String, mono: Boolean = true): EditText = EditText(this).apply {
         this.hint = hint
+        contentDescription = hint
+        isSaveEnabled = false
+        imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         setHintTextColor(Themes.alpha(pal.muted, 225))
         setTextColor(pal.text)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -1197,6 +1260,10 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, dp(102f), 1f).apply { leftMargin = dp(4f) },
         )
         col.addView(row)
+        col.addView(space(8f))
+        col.addView(steelButton(GlyphView.CODE, s("Çevrimdışı araçları aç", "Open offline tools")) {
+            startActivity(Intent(this, ToolsActivity::class.java))
+        })
         return col
     }
 
@@ -1745,6 +1812,14 @@ class MainActivity : Activity() {
             if (snips == 0) s("boş", "empty") else s("$snips kayıt", "$snips items"),
         ) { openSnippetsSheet() })
         card.addView(hairline(41f))
+        card.addView(dataRow(GlyphView.CODE, s("Makrolar", "Macros"),
+            s("Oluştur, düzenle, incele", "Create, edit, inspect")) { openMacrosSheet() })
+        card.addView(hairline(41f))
+        card.addView(dataRow(GlyphView.CODE, s("Çevrimdışı araçlar", "Offline tools"),
+            s("33 araç · açık giriş ve sonuç", "33 tools · explicit input and output")) {
+            startActivity(Intent(this, ToolsActivity::class.java))
+        })
+        card.addView(hairline(41f))
         card.addView(dataRow(
             GlyphView.ARCHIVE, s("Yedekle / geri yükle", "Back up / restore"),
             s("JSON dosyası", "JSON file"),
@@ -1870,6 +1945,11 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ clipboard
 
     private fun openClipboardSheet() {
+        if (prefs.incognito) {
+            showSheet(s("Pano", "Clipboard"), tv(s("Gizli modda pano geçmişi gösterilmez.",
+                "Clipboard history is hidden in private mode."), 14f, pal.muted), 0.4f)
+            return
+        }
         val store = ClipboardStore(this, prefs)
         val all = store.all()
         val body = vl()
@@ -1943,10 +2023,97 @@ class MainActivity : Activity() {
         b.isFocusable = true
         b.pressFeedback(0.9f)
         b.setOnClickListener { onClick() }
-        return b.also { it.layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)) }
+        return b.also { it.layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f)) }
     }
 
     // ------------------------------------------------------------------ snippets
+
+    private fun openMacrosSheet() {
+        val store = Macros(this)
+        val body = vl()
+        body.addView(sheetButton(s("Yeni makro", "New macro")) { editMacro(null, "") })
+        val filter = sheetField(s("Makrolarda ara", "Search macros"))
+        body.addView(space(8f))
+        body.addView(filter)
+        val list = vl()
+        body.addView(list)
+        fun render(query: String) {
+            list.removeAllViews()
+            val rows = store.items.filter { PaletteSearch.matches(query, it.key, it.value) }
+            if (rows.isEmpty()) list.addView(tv(s("Makro bulunamadı. Yeni makro ekleyebilir veya klavyeden kayıt yapabilirsin.",
+                "No macros found. Add a macro or record one from the keyboard."), 14f, pal.muted))
+            for ((name, value) in rows) {
+                list.addView(dataRow(GlyphView.CODE, name, value.replace('\n', ' ').take(100)) { editMacro(name, value) })
+            }
+        }
+        filter.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = render(s?.toString().orEmpty())
+        })
+        render("")
+        showSheet(s("Makrolar", "Macros"), body, subtitle = s(
+            "Dokunarak düzenle. Burada makro yürütülmez; klavyedeki makro panelinden çalıştırılır.",
+            "Tap to edit. This screen never runs macros; use the keyboard macro panel to play them.",
+        ))
+    }
+
+    private fun editMacro(originalName: String?, originalBody: String) {
+        val body = vl()
+        val name = sheetField(s("Makro adı", "Macro name")).apply {
+            filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+            setText(originalName.orEmpty())
+        }
+        val value = sheetField(s("Metin ve {TOKEN} dizisi", "Text and {TOKEN} sequence")).apply {
+            isSingleLine = false
+            minLines = 4
+            maxLines = 10
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            filters = arrayOf(android.text.InputFilter.LengthFilter(8000))
+            setText(originalBody)
+        }
+        val error = tv("", 14f, danger).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        body.addView(name)
+        body.addView(space(8f))
+        body.addView(value)
+        body.addView(tv(s("{ENTER} {TAB} {CTRL+C} {SHIFT+LEFT} {F1}…{F12}\nGerçek süslü parantez: {LBRACE} / {RBRACE}",
+            "{ENTER} {TAB} {CTRL+C} {SHIFT+LEFT} {F1}…{F12}\nLiteral braces: {LBRACE} / {RBRACE}"), 13f, pal.muted, mono = true))
+        body.addView(error)
+        body.addView(sheetButton(s("Adımları incele", "Inspect steps"), ghost = true) {
+            val steps = MacroProgram.parse(value.text.toString())
+            val keys = steps.count { it is MacroProgram.Step.Key }
+            error.setTextColor(pal.muted)
+            error.text = s("${steps.size} adım · $keys tuş eylemi. Bilinmeyen token metin olarak kalır.",
+                "${steps.size} steps · $keys key actions. Unknown tokens remain literal text.")
+        })
+        body.addView(space(8f))
+        body.addView(sheetButton(s("Kaydet", "Save")) {
+            val store = Macros(this)
+            val key = name.text.toString().trim()
+            error.setTextColor(danger)
+            if (key != originalName && key in store.items) {
+                error.text = s("Bu ad kullanılıyor. Farklı bir ad seç.", "This name is in use. Choose another.")
+            } else if (if (originalName == null) store.save(key, value.text.toString())
+                else store.update(originalName, key, value.text.toString())) {
+                if (originalName != null && originalName != key) prefs.renamePinnedMacro(originalName, key)
+                toast(s("Makro kaydedildi", "Macro saved"))
+                openMacrosSheet()
+            } else error.text = s("Ad 1–128 karakter olmalı; = içeremez. Gövde 1–8.000 karakter olmalı; en fazla 500 makro.",
+                "Name must be 1–128 characters without =. Body must be 1–8,000 characters; at most 500 macros.")
+        })
+        if (originalName != null) {
+            body.addView(space(8f))
+            body.addView(sheetButton(s("Makroyu sil", "Delete macro"), danger = true) {
+                confirm(s("Makro silinsin mi?", "Delete this macro?"), originalName, s("Sil", "Delete"), true) {
+                    Macros(this).remove(originalName)
+                    if (prefs.isPinnedMacro(originalName)) prefs.togglePinnedMacro(originalName)
+                    openMacrosSheet()
+                }
+            })
+        }
+        showSheet(s("Makro düzenleyici", "Macro editor"), body, 0.92f)
+    }
 
     private fun openSnippetsSheet() {
         val store = SnippetStore(this)
@@ -1955,6 +2122,8 @@ class MainActivity : Activity() {
         val addRow = hl()
         val trigger = sheetField("gm")
         val expansion = sheetField(s("açılım: Günaydın", "expansion: Good morning"), mono = false)
+        trigger.filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+        expansion.filters = arrayOf(android.text.InputFilter.LengthFilter(8000))
         val plus = FrameLayout(this).apply {
             background = pressable(pal.accent, 12f, Themes.blend(pal.accent, pal.text, 0.16f))
             buttonRole(s("Kısayol ekle", "Add snippet"))
@@ -1965,7 +2134,9 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(dp(17f), dp(17f)).apply { gravity = Gravity.CENTER },
         )
         plus.setOnClickListener {
-            if (store.add(trigger.text.toString(), expansion.text.toString())) openSnippetsSheet()
+            if (trigger.text.toString().trim() in store.items) {
+                toast(s("Bu tetikleyici var. Düzenlemek için kayda dokun.", "This trigger exists. Tap the entry to edit it."))
+            } else if (store.add(trigger.text.toString(), expansion.text.toString())) openSnippetsSheet()
             else toast(s("Tetikleyici boşluksuz ve açılım dolu olmalı", "Trigger must have no spaces, expansion non-empty"))
         }
         addRow.addView(trigger, LinearLayout.LayoutParams(dp(82f), dp(46f)).apply { rightMargin = dp(5f) })
@@ -1982,9 +2153,8 @@ class MainActivity : Activity() {
         body.addView(list)
         fun render(query: String) {
             list.removeAllViews()
-            val q = query.trim().lowercase()
             val rows = store.items.entries.filter {
-                q.isEmpty() || it.key.lowercase().contains(q) || it.value.lowercase().contains(q)
+                PaletteSearch.matches(query, it.key, it.value)
             }
             if (rows.isEmpty()) {
                 list.addView(emptyState(
@@ -2017,9 +2187,13 @@ class MainActivity : Activity() {
                 })
                 row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(sheetMini("×", danger, s("Sil", "Delete")) {
-                    store.remove(triggerKey)
-                    openSnippetsSheet()
+                    confirm(s("Kısayol silinsin mi?", "Delete snippet?"), triggerKey, s("Sil", "Delete"), true) {
+                        store.remove(triggerKey)
+                        openSnippetsSheet()
+                    }
                 })
+                row.buttonRole(s("$triggerKey kısayolunu düzenle", "Edit snippet $triggerKey"))
+                row.setOnClickListener { editSnippet(triggerKey, value) }
                 list.addView(row)
                 list.addView(space(4f))
             }
@@ -2041,6 +2215,34 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ about
+
+    private fun editSnippet(original: String, originalValue: String) {
+        val body = vl()
+        val trigger = sheetField(s("Tetikleyici", "Trigger")).apply {
+            filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+            setText(original)
+        }
+        val value = sheetField(s("Açılım", "Expansion"), false).apply {
+            isSingleLine = false
+            minLines = 4
+            maxLines = 10
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            filters = arrayOf(android.text.InputFilter.LengthFilter(8000))
+            setText(originalValue)
+        }
+        body.addView(trigger)
+        body.addView(space(8f))
+        body.addView(value)
+        val error = tv("", 14f, danger).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        body.addView(error)
+        body.addView(sheetButton(s("Değişiklikleri kaydet", "Save changes")) {
+            if (SnippetStore(this).update(original, trigger.text.toString(), value.text.toString())) openSnippetsSheet()
+            else error.text = s("Tetikleyici boşluksuz, benzersiz ve 1–128 karakter olmalı. Açılım 1–8.000 karakter olmalı.",
+                "Trigger must be unique, without spaces, and 1–128 characters. Expansion must be 1–8,000 characters.")
+        })
+        showSheet(s("Kısayolu düzenle", "Edit snippet"), body, 0.85f)
+    }
 
     private fun openAboutSheet() {
         val body = vl()
@@ -2185,10 +2387,10 @@ class MainActivity : Activity() {
         val body = vl()
         body.addView(tv(
             s(
-                "Ayarlar, kısayollar ve pano tek bir JSON dosyasına yazılır. Dosya senin " +
-                    "seçtiğin yerde kalır; uygulama ağa çıkmaz.",
-                "Settings, snippets and clipboard go into one JSON file. The file stays " +
-                    "where you choose; the app never touches the network.",
+                "Ayarlar, kısayollar, makrolar ve pano tek bir JSON dosyasına yazılır. " +
+                    "Dosya şifrelenmez; hassas içerik barındırabilir. Güvenli bir yerde sakla.",
+                "Settings, snippets, macros and clipboard go into one JSON file. " +
+                    "It is not encrypted and may contain sensitive text. Store it securely.",
             ),
             12.5f, pal.muted,
         ).apply { setLineSpacing(dpf(2f), 1f) })
@@ -2237,6 +2439,10 @@ class MainActivity : Activity() {
         for ((k, v) in SnippetStore(this).items) snipsObj.put(k, v)
         root.put("snippets", snipsObj)
 
+        val macrosObj = JSONObject()
+        for ((k, v) in dev.hackkeys.core.Macros(this).items) macrosObj.put(k, v)
+        root.put("macros", macrosObj)
+
         val clipObj = JSONObject()
         val store = ClipboardStore(this, prefs)
         clipObj.put("items", JSONArray(store.items()))
@@ -2246,36 +2452,56 @@ class MainActivity : Activity() {
     }
 
     private fun applyRestore(root: JSONObject) {
-        val prefsObj = root.optJSONObject("prefs") ?: JSONObject()
+        require(root.getString("app") == "HackKeys" && root.getInt("schema") == 1)
+        val prefsObj = root.getJSONObject("prefs")
         val map = HashMap<String, Any>()
         val keys = prefsObj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            val box = prefsObj.optJSONObject(k) ?: continue
+            val box = prefsObj.getJSONObject(k)
+            require(box.length() == 1) { "Invalid preference tag" }
             when {
-                box.has("b") -> map[k] = box.getBoolean("b")
-                box.has("i") -> map[k] = box.getInt("i")
+                box.has("b") -> map[k] = (box.get("b") as? Boolean ?: error("Expected boolean"))
+                box.has("i") -> map[k] = (box.get("i") as? Int ?: error("Expected integer"))
                 box.has("l") -> map[k] = box.getLong("l")
                 box.has("f") -> map[k] = box.getDouble("f").toFloat()
-                box.has("s") -> map[k] = box.getString("s")
+                box.has("s") -> map[k] = (box.get("s") as? String ?: error("Expected string"))
+                else -> error("Unknown preference tag")
             }
         }
-        prefs.restore(map)
-
-        root.optJSONObject("snippets")?.let { snipsObj ->
+        val validated = dev.hackkeys.core.PreferenceRules.validate(map)
+        // Parse every section before mutating any store: malformed files must not
+        // leave a partially restored keyboard behind.
+        fun readRows(section: String): Map<String, String>? {
+            if (!root.has(section)) return null
+            val obj = root.getJSONObject(section)
             val rows = LinkedHashMap<String, String>()
-            val it = snipsObj.keys()
+            require(obj.length() <= 500)
+            val it = obj.keys()
             while (it.hasNext()) {
                 val k = it.next()
-                rows[k] = snipsObj.optString(k)
+                val value = obj.get(k) as? String ?: error("Expected text")
+                require(k.isNotBlank() && k == k.trim() && k.length <= 128 && '=' !in k && '\u0001' !in k)
+                require(value.isNotEmpty() && value.length <= 8000 && '\u0001' !in value)
+                if (section == "snippets") require(k.none { c -> c.isWhitespace() })
+                rows[k] = value
             }
-            SnippetStore(this).replaceAll(rows)
+            return rows
         }
-        root.optJSONObject("clipboard")?.let { clipObj ->
-            ClipboardStore(this, prefs).restore(
-                readList(clipObj.optJSONArray("items")),
-                readList(clipObj.optJSONArray("pins")),
-            )
+        val snippets = readRows("snippets")
+        val macros = readRows("macros")
+        val clipboard = if (root.has("clipboard")) root.getJSONObject("clipboard") else null
+        val items = clipboard?.let { readList(it.getJSONArray("items")) }
+        val pins = clipboard?.let { readList(it.getJSONArray("pins")) }
+        if (items != null && pins != null) {
+            // Validate capacity before changing preferences or any other store.
+            dev.hackkeys.core.ClipboardHistory().validateRestore(items, pins, (validated["clip_cap"] as? Int) ?: 40)
+        }
+        prefs.restore(validated)
+        snippets?.let { SnippetStore(this).replaceAll(it) }
+        macros?.let { dev.hackkeys.core.Macros(this).replaceAll(it) }
+        if (items != null && pins != null) {
+            ClipboardStore(this, prefs).restore(items, pins)
         }
         toast(s("Yedek geri yüklendi", "Backup restored"))
         recreate()
@@ -2283,8 +2509,13 @@ class MainActivity : Activity() {
 
     private fun readList(a: JSONArray?): List<String> {
         if (a == null) return emptyList()
+        require(a.length() <= 1000)
         val out = ArrayList<String>(a.length())
-        for (i in 0 until a.length()) out.add(a.optString(i))
+        for (i in 0 until a.length()) {
+            val text = a.get(i) as? String ?: error("Expected clipboard text")
+            require(text.length <= 8000 && '\u0001' !in text)
+            out.add(text)
+        }
         return out.filter { it.isNotEmpty() }
     }
 
@@ -2292,8 +2523,8 @@ class MainActivity : Activity() {
         confirm(
             s("Yedek geri yüklensin mi?", "Restore this backup?"),
             s(
-                "Mevcut ayarlar, kısayollar ve pano bu dosyayla değiştirilecek.",
-                "Your current settings, snippets and clipboard will be replaced by this file.",
+                "Mevcut ayarlar, kısayollar ve pano bu dosyayla değiştirilecek. Dosyada makrolar varsa onlar da değiştirilecek.",
+                "Your settings, snippets and clipboard will be replaced. Macros will also be replaced if included in the file.",
             ),
             s("Geri yükle", "Restore"),
             destructive = true,
@@ -2325,14 +2556,15 @@ class MainActivity : Activity() {
         confirm(
             s("Her şey sıfırlansın mı?", "Reset everything?"),
             s(
-                "Tüm ayarlar, kısayollar, pano ve öğrenilen kelimeler silinir. Bu işlem geri alınamaz.",
-                "All settings, snippets, clipboard and learned words are deleted. This cannot be undone.",
+                "Tüm ayarlar, kısayollar, makrolar, pano ve öğrenilen kelimeler sıfırlanır. Bu işlem geri alınamaz.",
+                "All settings, snippets, macros, clipboard and learned words are reset. This cannot be undone.",
             ),
             s("Sıfırla", "Reset"),
             destructive = true,
         ) {
             prefs.reset()
             SnippetStore(this).reset()
+            dev.hackkeys.core.Macros(this).reset()
             ClipboardStore(this, prefs).clear(keepPins = false)
             TextEngine.get(this, prefs).clearLearned()
             recreate()

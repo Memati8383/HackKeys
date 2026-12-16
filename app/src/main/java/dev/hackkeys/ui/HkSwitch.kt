@@ -31,6 +31,8 @@ class HkSwitch @JvmOverloads constructor(
     var onChanged: ((Boolean) -> Unit)? = null
     private var progress = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val track = RectF()
+    private var animator: ValueAnimator? = null
 
     init {
         isClickable = true
@@ -43,7 +45,11 @@ class HkSwitch @JvmOverloads constructor(
     fun setChecked(value: Boolean, notify: Boolean = false) {
         if (checked == value && progress == if (value) 1f else 0f) return
         checked = value
-        ValueAnimator.ofFloat(progress, if (value) 1f else 0f).apply {
+        animator?.cancel()
+        if (!Motion.enabled()) {
+            progress = if (value) 1f else 0f
+            invalidate()
+        } else animator = ValueAnimator.ofFloat(progress, if (value) 1f else 0f).apply {
             duration = 160
             addUpdateListener {
                 progress = it.animatedValue as Float
@@ -72,15 +78,23 @@ class HkSwitch @JvmOverloads constructor(
         super.onDraw(canvas)
         val h = height.toFloat()
         val w = width.toFloat()
-        val track = RectF(0f, 1f, w, h - 1f)
+        track.set(0f, 1f, w, h - 1f)
         paint.color = if (checked) palette.accent else Themes.blend(palette.raised, palette.muted, 0.22f)
         canvas.drawRoundRect(track, h / 2f, h / 2f, paint)
 
         val knobR = (h - dp(8f)) / 2f
-        val cx = if (checked) w - knobR - dp(4f) else knobR + dp(4f)
+        val start = knobR + dp(4f)
+        val cx = start + (w - 2f * start) * progress
         paint.color = if (checked) palette.onAccent else palette.text
         canvas.drawCircle(cx, h / 2f, knobR, paint)
     }
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator = null
+        progress = if (checked) 1f else 0f
+        super.onDetachedFromWindow()
+    }
 }

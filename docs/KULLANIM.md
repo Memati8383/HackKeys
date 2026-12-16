@@ -82,6 +82,9 @@ yani `Ctrl+C` gerçekten `SIGINT` üretir.
   ayardan `AÇIK`/`KAPALI` yapılabilir.
 - **İmleç satırı**: `← ↑ ↓ →`, `Home`, `End`, `PgUp`, `PgDn`. Varsayılan olarak
   kapalıdır; **TERMİNAL** yalnızca terminalde gösterir, **AÇIK** her yerde.
+- **Tam düzen**: sayı satırını ve ayrı ok kümesini birlikte açar. **TERMİNAL**
+  (varsayılan) yalnızca terminal uygulamalarında, **AÇIK** her yerde gösterir.
+  Ok kümesi harflerin hemen altında, başparmağın eriştiği yerde durur.
 - **Sayı satırı**: İsteğe bağlı üst sıra; harf tuşlarının sağ üst köşesinde
   rakam ipuçları gösterilir.
 - Sayısal alanlarda (`number`, `phone`, `datetime`) otomatik olarak 4 satırlık
@@ -138,7 +141,7 @@ kez basmak (veya panel başlığına dokunmak) klavyeye döner.
 | --- | --- | --- |
 | **TEMA** | `PALET`, `VURGU` | 8 palet (Graphite, Paper, Midnight, Nord, Solar, Amber CRT, Matrix, Rosé) + 8 vurgu (biri tema varsayılanı) |
 | **TUŞLAR** | `ÖLÇÜ`, `DAVRANIŞ` | Tuş yüksekliği, aralık, köşe, yazı ölçeği; ses, titreşim, önizleme, kompakt düzen, ayrı sayı satırı |
-| **YAZIM** | `DÜZEN`, `YAZIM`, `GELİŞTİRİCİ` | Düzen, araç satırı, imleç satırı; öneriler, otomatik düzeltme, glide, parmak izi, çift boşluk, öğrenme; parantez eşleme, girintiyi koru, terminalde ham tuş |
+| **YAZIM** | `DÜZEN`, `YAZIM`, `GELİŞTİRİCİ` | Düzen, araç satırı, imleç satırı, tam düzen; öneriler, otomatik düzeltme, glide, parmak izi, çift boşluk, öğrenme; parantez eşleme, girintiyi koru, terminalde ham tuş |
 | **SİSTEM** | `SİSTEM`, `GİZLİLİK`, `BAKIM` | Tek el, arayüz dili, araç çubuğu, pano geçmişi, pano ömrü, gizli mod, fiziksel klavye göstergesi; öğrenilenleri sil, panoyu temizle, tüm ayarları sıfırla |
 
 "Arayüz dili" klavye panellerinin metinlerini de değiştirir; klavye düzeni ve
@@ -185,6 +188,10 @@ Tuş dizisi kaydedip tek dokunuşla oynatır.
 2. İstediğin tuşlara bas (harfler, `↵`, oklar, `^C`… hepsi kaydedilir).
 3. `■ DUR` → makro içeriğinden otomatik bir isim önerilir; `Tamam` ile kaydet.
 4. Listede makroya **dokun** → oynat; **uzun bas** → sil.
+5. Makro satırındaki `☆` → makroyu klavyenin **KEYS** sayfasına tuş olarak
+   sabitler (`★` tekrar dokununca kaldırır). En fazla 6 makro sabitlenebilir;
+   araç satırını `MOD → KEYS` diye çevirince tuşlar görünür. Yeni makro
+   oluştururken adla tırnak/preset gerekmez; `☆` listesinden seçilir.
 
 Makro formatı düz metindir; özel tuşlar `{TOKEN}` olarak saklanır:
 

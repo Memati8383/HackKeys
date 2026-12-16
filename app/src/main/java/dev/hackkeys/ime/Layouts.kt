@@ -2,6 +2,7 @@ package dev.hackkeys.ime
 
 import android.view.KeyEvent
 import dev.hackkeys.core.Data
+import dev.hackkeys.core.PinnedKeys
 
 /** Pure layout generation. No Android views, no I/O — easy to unit-test. */
 object Layouts {
@@ -14,7 +15,10 @@ object Layouts {
     const val TOOL_SHELL = 0
     const val TOOL_CODE = 1
     const val TOOL_EDIT = 2
-    const val TOOL_PAGES = 3
+    const val TOOL_NAV = 3
+    const val TOOL_MODIFY = 4
+    const val TOOL_USER = 5
+    const val TOOL_PAGES = 6
 
     fun rows(
         layer: Int,
@@ -27,24 +31,34 @@ object Layouts {
         toolPage: Int,
         showCursorRow: Boolean,
         numeric: Boolean,
+        numericType: Int = android.text.InputType.TYPE_CLASS_NUMBER,
+        full: Boolean = false,
+        pinned: List<String> = emptyList(),
     ): List<List<Key>> {
-        if (numeric) return numericRows()
+        if (numeric) return numericRows(numericType)
 
-        val out = ArrayList<List<Key>>(8)
+        val out = ArrayList<List<Key>>(9)
 
         if (showCursorRow) out.add(cursorRow())
-        if (showTopRow) out.add(toolRow(toolPage))
+        if (showTopRow) out.add(toolRow(toolPage, pinned))
 
-        if (numberRow && layer != LAYER_FN) {
-            out.add(numberKeyRow(layer == LAYER_SYMBOLS))
+        val digits = numberRow || (full && layer != LAYER_FN)
+        if (digits && layer != LAYER_FN) {
+            // The optional number row doubles as extra punctuation on ?123. The full
+            // layout keeps real digits there instead: otherwise the number row the
+            // user turned on disappears exactly on the layer where digits are common.
+            out.add(numberKeyRow(layer == LAYER_SYMBOLS && !full))
         }
 
         when (layer) {
-            LAYER_LETTERS -> out.addAll(letterRows(turkish, compact, hintDigits && !numberRow))
-            LAYER_SYMBOLS -> out.addAll(symbolRows(numberRow))
+            LAYER_LETTERS -> out.addAll(letterRows(turkish, compact, hintDigits && !digits))
+            LAYER_SYMBOLS -> out.addAll(symbolRows(digits))
             else -> out.addAll(fnRows())
         }
 
+        // Full layout keeps a dedicated arrow cluster below the letters, where the
+        // thumbs reach it without paging the tool row.
+        if (full && !showCursorRow && layer != LAYER_FN) out.add(cursorRow())
         out.add(bottomRow(layer, compact))
         return out
     }
@@ -52,14 +66,18 @@ object Layouts {
     private fun toolName(page: Int): String = when (page % TOOL_PAGES) {
         TOOL_SHELL -> "SHELL"
         TOOL_CODE -> "CODE"
-        else -> "EDIT"
+        TOOL_EDIT -> "EDIT"
+        TOOL_NAV -> "NAV"
+        TOOL_MODIFY -> "MOD"
+        else -> "KEYS"
     }
 
     /**
      * One row that covers what a physical keyboard gives you: shell control keys,
      * coding punctuation or text-editing primitives. Tap the first key to page.
+     * The last page holds the macros the user pinned to the keyboard.
      */
-    private fun toolRow(page: Int): List<Key> {
+    private fun toolRow(page: Int, pinned: List<String>): List<Key> {
         val row = ArrayList<Key>(13)
         row.add(Keys.custom(toolName(page), "tool:next", 1.25f))
         when (page % TOOL_PAGES) {
@@ -83,7 +101,7 @@ object Layouts {
                     row.add(Keys.ch(c, Data.symbolAlts[c.toString()]?.joinToString("")))
                 }
             }
-            else -> {
+            TOOL_EDIT -> {
                 row.add(Keys.action("Home", KeyEvent.KEYCODE_MOVE_HOME))
                 row.add(Keys.action("End", KeyEvent.KEYCODE_MOVE_END))
                 row.add(Keys.action("PgUp", KeyEvent.KEYCODE_PAGE_UP))
@@ -96,6 +114,38 @@ object Layouts {
                 row.add(Keys.ctrl("^D", KeyEvent.KEYCODE_D))
                 row.add(Keys.ctrl("^Z", KeyEvent.KEYCODE_Z))
                 row.add(Keys.ctrl("^R", KeyEvent.KEYCODE_R))
+            }
+            TOOL_NAV -> {
+                row.add(Keys.custom("SEL", "select:toggle"))
+                row.add(Keys.custom("All", "edit:all"))
+                row.add(Keys.custom("Copy", "edit:copy"))
+                row.add(Keys.custom("Cut", "edit:cut"))
+                row.add(Keys.custom("Paste", "edit:paste"))
+                row.add(Keys.custom("Undo", "edit:undo"))
+                row.add(Keys.custom("Redo", "edit:redo"))
+                row.add(Keys.action("Tab", KeyEvent.KEYCODE_TAB))
+                row.add(Keys.action("←", KeyEvent.KEYCODE_DPAD_LEFT, true))
+                row.add(Keys.action("↑", KeyEvent.KEYCODE_DPAD_UP, true))
+                row.add(Keys.action("↓", KeyEvent.KEYCODE_DPAD_DOWN, true))
+                row.add(Keys.action("→", KeyEvent.KEYCODE_DPAD_RIGHT, true))
+            }
+            TOOL_MODIFY -> {
+                for (opener in "([{\"'`") row.add(Keys.custom("$opener…", "wrap:$opener"))
+                row.add(Keys.custom("Dup", "dup"))
+                row.add(Keys.custom("//", "comment"))
+                row.add(Keys.custom("⇥", "indent"))
+                row.add(Keys.custom("⇤", "dedent"))
+                row.add(Keys.custom("DelLn", "line:delete"))
+                row.add(Keys.custom("SelLn", "line:select"))
+            }
+            else -> {
+                // Pinned macros fill a fixed thirteen-cell row so every tool page
+                // keeps the same key count and the row never reflows.
+                for (name in pinned.take(PinnedKeys.MAX)) {
+                    val label = if (name.length <= 5) name else name.take(4) + "…"
+                    row.add(Keys.custom(label, "macro:$name"))
+                }
+                while (row.size < 13) row.add(Keys.gap(1f))
             }
         }
         return row
@@ -206,6 +256,8 @@ object Layouts {
             Keys.action("Del", KeyEvent.KEYCODE_FORWARD_DEL, true),
             Keys.custom("⇥", "indent"),
             Keys.custom("⇤", "dedent"),
+            Keys.mod("⌃R", KeyKind.CTRL, 1f, right = true),
+            Keys.mod("⌥R", KeyKind.ALT, 1f, right = true),
         )
 
         val r3 = ArrayList<Key>()
@@ -254,13 +306,15 @@ object Layouts {
         return r
     }
 
-    private fun numericRows(): List<List<Key>> {
+    private fun numericRows(type: Int): List<List<Key>> {
         fun d(c: Char) = Keys.ch(c)
+        val phone = type and android.text.InputType.TYPE_MASK_CLASS == android.text.InputType.TYPE_CLASS_PHONE
+        val date = type and android.text.InputType.TYPE_MASK_CLASS == android.text.InputType.TYPE_CLASS_DATETIME
         return listOf(
-            listOf(d('1'), d('2'), d('3'), Keys.action("⌫", KeyEvent.KEYCODE_DEL, true, 1.3f)),
+            listOf(d('1'), d('2'), d('3'), Keys.backspace()),
             listOf(d('4'), d('5'), d('6'), Keys.enter()),
             listOf(d('7'), d('8'), d('9'), Keys.ch('+', "-")),
-            listOf(d('.'), d('0'), Keys.ch('-', "+"), Keys.ch('/')),
+            listOf(d(if (phone) '*' else if (date) ':' else '.'), d('0'), Keys.ch('-', "+"), Keys.ch(if (phone) '#' else '/')),
         )
     }
 }

@@ -8,7 +8,7 @@
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-c8ff5e)](LICENSE)
 [![Sürüm](https://img.shields.io/badge/sürüm-5.3.0-6ee7f9)](https://github.com/Memati8383/HackKeys/releases)
 [![minSdk](https://img.shields.io/badge/minSdk-26-3ddc84)](https://developer.android.com/about/versions/oreo)
-[![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)](https://developer.android.com/about/versions/15)
+[![targetSdk](https://img.shields.io/badge/targetSdk-36-3ddc84)](https://developer.android.com/about/versions/16)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7f52ff)](https://kotlinlang.org)
 
 <img src="docs/demo.gif" width="300" alt="HackKeys demo: yazma, öneriler, katmanlar, paneller ve ayarlar" />
@@ -26,9 +26,12 @@ engel oluyor: `Esc` yok, `Ctrl` yok, `Tab` yok, ok tuşları yok. HackKeys bunun
 için yazıldı:
 
 - **Terminal katmanı**: `Esc`, `Tab`, `Ctrl`, `Alt`, `|`, `/`, `-`, `_`, oklar.
+- **Tam düzen**: sayı satırı ve ayrı ok kümesi; terminalde kendiliğinden açılır.
+- **Kendi tuşların**: bir makroyu klavyeye tuş olarak sabitle (en fazla 6).
 - **Gerçek kısayollar**: `Ctrl`/`Alt`/`Shift` kilitleyip harfe basınca uygulamaya
   gerçek `Ctrl+C`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+A`, `Ctrl+←` gibi tuş olayları gider.
-- **Geliştirici katmanları**: araç satırında `SHELL` · `CODE` · `EDIT` sayfaları;
+  FN katmanında sağ `Ctrl`/`Alt` da vardır (`⌃R`, `⌥R`).
+- **Geliştirici katmanları**: araç satırında `SHELL` · `CODE` · `EDIT` · `NAV` · `MOD` · `KEYS` sayfaları;
 - **FN katmanı**: `F1–F12`, `Home/End/PgUp/PgDn`, `Ins/Del`, hazır `^C ^D ^Z ^L`…
 - **Komut paleti**: arama, son kullanılanlar, çevrimdışı araçlar ve kendi komutların.
 - **Makrolar**: tuş dizisini kaydet, ad ver, tek dokunuşla oynat.
@@ -40,33 +43,82 @@ için yazıldı:
   pano ve kısayollar cihazda kalır.
 
 Çalışma zamanında **üçüncü parti bağımlılık yoktur** (`android.useAndroidX=false`).
-Debug APK yaklaşık **1 MB**, R8 ile küçültülmüş release APK yaklaşık **0,11 MB**'dır.
+APK boyutları derlemeye göre değişir; güncel ölçümler `docs/YENIDEN-YAZIM.md` içindedir.
 
 ## Öne çıkanlar
 
 | Alan | Ne var? |
 | --- | --- |
-| **Düzen** | QWERTY ve Türkçe Q; kompakt ve ayrı sayı satırı; tek el (sol/sağ) |
-| **Katmanlar** | Harf → `?123` (tam ASCII) → `FN` (F1–F12, Ctrl kombinasyonları, oklar) |
-| **Araç satırı** | `SHELL` · `CODE` · `EDIT` sayfaları: Esc/Tab/oklar, tüm parantezler, `^C ^D ^Z ^R`, girinti/çoğalt/yorumla |
-| **Kısayollar** | Gerçek `Ctrl`/`Alt`/`Shift` kombinasyonları; metin alanında seç/kopyala/yapıştır/geri al, terminalde ham tuş |
+| **Düzen** | QWERTY ve Türkçe Q; kompakt ve ayrı sayı satırı; tam düzen (sayı satırı + ayrı ok kümesi); tek el (sol/sağ) |
+| **Katmanlar** | Harf → `?123` (tam ASCII) → `FN` (F1–F12, Ctrl kombinasyonları, sağ `Ctrl`/`Alt`, oklar) |
+| **Araç satırı** | `SHELL` · `CODE` · `EDIT` · `NAV` · `MOD` · `KEYS`: Esc/Tab/oklar, parantezler, `^C ^D ^Z ^R`, seçim/girinti/çoğalt/yorumla, sabitlenmiş makrolar |
+| **Kısayollar** | Gerçek `Ctrl`/`Alt`/`Shift` kombinasyonları; sağ `Ctrl`/`Alt` ayrı meta bitiyle; metin alanında seç/kopyala/yapıştır/geri al, terminalde ham tuş |
 | **Terminal** | `Esc`, `Tab`, `Ctrl`, `Alt`, `|`, `/`, `-`, `_`, ok tuşları; otomatik algılama, ham tuş modu |
 | **Yazma** | Kaydırarak yazma, kelime önerileri, bigram tahmini, temkinli otomatik düzeltme |
 | **Kod yazma** | Parantez/tırnak eşleme, boş çifti tek tuşla silme, girintiyi koru, seçimi parantezle sarma |
-| **Makrolar** | Tuş dizisi kaydı (`{ENTER}`, `{CTRL+C}`…), otomatik isim, tek dokunuşla oynatma |
+| **Makrolar** | Tuş dizisi kaydı (`{ENTER}`, `{CTRL+C}`…), otomatik isim, tek dokunuşla oynatma, `☆` ile klavyeye tuş olarak sabitleme |
 | **Komut paleti** | Arama, son kullanılanlar, 8 kategori, özel komutlar, kısayol kartı |
-| **Araçlar** | base64, SHA-256/MD5, UUID, Unix saat, JSON düzenle, JWT çöz — hepsi çevrimdışı |
+| **Araçlar** | Base64, SHA-256/MD5, UUID, tarih, JSON/JWT; harf ve identifier dönüşümü, satır temizleme/sıralama, shell tırnaklama, metin istatistikleri — hepsi çevrimdışı |
 | **Aksan** | Tuşu basılı tutunca aksan/alternatif popup'ı (Türkçe `ğ ü ö ş ç` dahil) |
 | **Jestler** | Boşlukta kaydır → imleç; sil tuşunu sola kaydır → son kelimeyi sil |
 | **Pano** | Son 40 kopya, sabitleme, tek dokunuşla yapıştırma; TTL ve gizli mod |
 | **Gizlilik** | Pano ömrü (5 dk / 1 sa / 1 gün), gizli mod, `INTERNET` izni yok |
 | **Emoji** | 6 grup, 200'den fazla emoji |
-| **Ses** | Sistem tanıyıcısı, TR / EN-US / EN-GB, canlı dalga formu |
+| **Ses** | Android 12+ cihaz içi tanıyıcı, TR / EN-US / EN-GB; destek yoksa ağ motoruna geçilmez |
 | **Görünüm** | 8 tema, 8 vurgu seçeneği, tuş yüksekliği/aralığı/köşe/yazı ölçeği |
 | **Kurulum** | 3 sekmeli uygulama (Kur · Görünüm · Ayarlar), çekmecesiz tek ekran, JSON yedek/geri yükleme |
 | **Erişilebilirlik** | TalkBack için sanal tuş düğümleri ve parmakla keşif desteği |
 
 ## Ekran görüntüleri
+
+### Çalışma ağacındaki yeni geliştirmeler
+
+- **Geliştirilmiş kelime önerileri:** Türkçe karakter toleransı (`guz → güzel`),
+  tek harf hataları/yer değiştirme, önceki kelimeye göre öğrenilmiş bağlam ve
+  geçerli kelimeyi önerilerde tutma. Belirsiz düzeltmeler otomatik uygulanmaz.
+- **MOD kod düzenleme satırı:** NAV'dan sonraki sayfa. Seçimi altı tür
+  parantez/tırnakla sarma, çoğaltma, yorum, girinti, satırı seçme/silme.
+  Aynı işlemler Komut → DÜZENLE sekmesinden de erişilebilir.
+- **Güvenli satır çoğaltma:** sentetik Home/End seçimi yerine sınırları okunmuş
+  mantıksal satır kullanılır; uzun/kısmi satır değiştirilmez. Seçim varsa aynen
+  iki kez eklenir; terminal ve parola alanlarında satır işlemleri kapalıdır.
+- **NAV araç satırı:** SHELL → CODE → EDIT → NAV → MOD döngüsü. SEL ile ok tuşları
+  veya boşluk sürükleme seçimi genişletir; All/Copy/Cut/Paste/Undo/Redo
+  editörün sunduğu metin işlemlerini çağırır.
+- **Emoji ve kelime silme:** yaygın ZWJ/ten rengi/bayrak/tuş emojileri tek
+  Backspace ile silinir; Ctrl/Alt+Backspace sondaki boşluklarla önceki kelimeyi
+  siler. Terminalde normal Backspace tuş olayı korunur.
+- **Klavyeden açılım seçme:** Komut → AÇILIM ve genel arama, kayıtlı metin
+  kısayollarını otomatik genişletme gerektirmeden doğrudan ekler.
+- **Android araç çalışma alanı:** Kur → Çevrimdışı araçları aç veya Ayarlar →
+  Çevrimdışı araçlar. 33 araç için açık giriş/sonuç, kopyalama ve sonucu yeniden
+  işleme; ağır dönüşümler tek arka plan işçisinde yürütülür, pano otomatik okunmaz.
+- **Uygulamada makro düzenleyici:** Ayarlar → Makrolar. Oluşturma, yeniden
+  adlandırma, çok satırlı düzenleme, arama, adım sayımı ve onaylı silme.
+- **Kısayol düzenleme:** kayda dokunarak tetikleyici/açılımı değiştir;
+  ad çakışması mevcut kaydı ezmez. Makro/kısayol adları kapasite doluyken de
+  yeniden adlandırılabilir.
+- **Favori komutlar:** hazır/son kullanılan komuta uzun basarak favorilere ekle;
+  FAVORİ sekmesinde uzun basarak kaldır. Favoriler JSON ayar yedeğine dahildir.
+- **Pano filtreleri:** aksan farklarını tolere eden arama, yalnız sabitlenenleri
+  gösterme ve ayrı sabitleme düğmesi. Gizli mod/parola alanında geçmiş gizlenir.
+- **9 ek geliştirici aracı:** parantezli ondalık hesap makinesi, UTF-8/hex,
+  onluk/onaltılık/ikilik ve Unix saniye/ISO tarih dönüşümleri.
+- **Düzeltmeyi geri al:** otomatik düzeltme veya kısayol açılımından hemen sonra
+  sil tuşu özgün kelimeyi geri getirir. Araya tuş/konum değişimi girerse iptal olur.
+- E-posta/URL alanlarında düzeltme, kısayol açılımı, çift boşlukla nokta,
+  parantez eşleme ve glide devre dışıdır; bu alanlardan kelime öğrenilmez.
+- Komut araması araçları ve makroları da bulur; seçilen sonuç kendi işlemini çalıştırır.
+- Akıllı girinti `{`, `[` ve `(` sonrasında bir seviye açar; boş çiftin içine
+  yeni satır ekler. `:` ile biten satırlarda da girinti artırılır.
+- Seçili satırlarda girinti ekleme/kaldırma ve `//` yorumunu açma/kapatma.
+- Makrolarda `F1–F12`, `Ins`, `PgUp/PgDn` ve gezinme tuşlarıyla değiştirici kaydı.
+- Araç hatalarında seçili metin korunur; parola alanlarında araçlar çalıştırılmaz.
+
+Bu eklemeler tek bir gerçek cihazda (2201116TG, Android 13 / API 33) 23 gerçek IME
+kabul testiyle doğrulandı; başka cihaz ve sürümlerde ayrıca denetlenmelidir.
+Cihaz testleri kurulu sürümün verisini bozmamak için ayrı paketle
+(`dev.hackkeys.audit`) çalıştırılır.
 
 <table>
   <tr>
@@ -90,7 +142,7 @@ Tüm görseller: **[Ekran görüntüleri galerisi](docs/EKRAN-GORUNTULERI.md)**.
 ### APK'yı indir
 
 En son sürüm: **[Releases](https://github.com/Memati8383/HackKeys/releases/latest)**
-→ `app-release.apk` (imzalı, R8 ile küçültülmüş, ~0,11 MB).
+→ `app-release.apk` (yayın varlığı; yerel derlemelerden ayrı doğrulanmalıdır).
 
 ### APK'yı kendin derle
 
@@ -121,7 +173,7 @@ Ayrıntılı adımlar: **[Kurulum](docs/KURULUM.md)**.
 
 | Hareket | Sonuç |
 | --- | --- |
-| Araç satırının ilk tuşu | `SHELL` → `CODE` → `EDIT` sayfalarını gezer |
+| Araç satırının ilk tuşu | `SHELL` → `CODE` → `EDIT` → `NAV` → `MOD` → `KEYS` sayfalarını gezer |
 | `Ctrl` + `C/V/X/A/Z/Y` | Metin alanında kopyala/yapıştır/kes/tümünü seç/geri al/yinele |
 | `Ctrl` + ok | Kelime kelime git (terminalde `Alt` ile aynı) |
 | `Ctrl` + `⌫` | Önceki kelimeyi sil |
@@ -157,9 +209,9 @@ HackKeys'in çekirdeği çevrimdışıdır:
   içerik atlanır ve geçmiş tamamen kapatılabilir.
 - **Parola alanlarında** öneri, otomatik düzeltme, kısayol genişletme, öğrenme ve
   kaydırarak yazma kapalıdır; yazdıklarınız sözlüğe eklenmez.
-- **Sesle yazma** sistemdeki `SpeechRecognizer` motorunu kullanır. Bazı
-  cihazlarda bu motor sesi buluta gönderebilir; HackKeys `EXTRA_PREFER_OFFLINE`
-  ister ama motor bunu yok sayabilir. HackKeys ses kaydetmez.
+- **Sesle yazma** yalnız Android 12+ cihaz içi `SpeechRecognizer` API'sini kullanır.
+  Cihaz içi tanıyıcı yoksa işlem başlamaz; genel/ağ tanıyıcısına geri dönüş yoktur.
+  Parola alanlarında ve gizli modda ses kapalıdır. HackKeys ses kaydetmez.
 - JSON yedek yalnızca senin seçtiğin dosyaya yazılır; uygulama dosyayı kendisi
   yüklemez.
 
@@ -186,7 +238,8 @@ flowchart LR
 - **Tek `Canvas`**: tuş başına View yok; düz view ağacı, düşük jank.
 - **Katman ayrımı**: `Layouts` (saf veri) → `Keys` → `KeyCanvas` (çizim/jest) →
   `HackIme` (giriş) → `TextEngine` (yerel dil motoru).
-- **24 Kotlin dosyası**, yaklaşık **7.500 satır** uygulama kodu; 3 test dosyası.
+- **51 Kotlin dosyası**, yaklaşık **10.000 satır** uygulama kodu; 31 birim test
+  dosyası (208 test) ve 3 cihaz kabul testi dosyası (23 senaryo).
 - Sözlük, bigram, otomatik düzeltme, glide, makrolar ve araçlar tamamen cihazda çalışır.
 
 Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
@@ -195,7 +248,7 @@ Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
 
 ```bash
 ./gradlew :app:assembleDebug      # APK
-./gradlew :app:testDebugUnitTest  # 16 birim testi
+./gradlew :app:testDebugUnitTest  # 208 birim testi
 ./gradlew :app:lintDebug          # Android Lint
 ```
 
@@ -211,6 +264,7 @@ ve imzalı release adımları: **[Geliştirme](docs/GELISTIRME.md)**.
 | **[Kısayollar](docs/KISAYOLLAR.md)** | Tek sayfalık kısayol kartları: Ctrl/Alt, araç satırı, FN, makro token'ları |
 | **[Gizlilik](docs/GIZLILIK.md)** | Veri modeli, izinler, yedekleme, ses tanıma |
 | **[Mimari](docs/MIMARI.md)** | Modüller, veri akışı, depolama, performans, erişilebilirlik |
+| **[Kod incelemesi](docs/INCELEME.md)** | Güvenlik ve doğruluk iyileştirmeleri, skill araştırması, doğrulama sınırları |
 | **[Geliştirme](docs/GELISTIRME.md)** | Derleme, test, lint, CI, release, katkı |
 | **[SSS](docs/SSS.md)** | Sık sorulan sorular ve sorun giderme |
 | **[Ekran görüntüleri](docs/EKRAN-GORUNTULERI.md)** | Tüm ekranlar ve açıklamaları |
@@ -231,7 +285,7 @@ ayrı ve bağımsız bir projedir.
 
 HackKeys is a local-only, developer-focused Android keyboard: terminal and FN
 layers, command/emoji/clipboard/voice panels, 8 themes, TR/EN layouts, and no
-network permission. Runtime dependencies: none. minSdk 26, targetSdk 35.
+network permission. Runtime dependencies: none. minSdk 26, targetSdk 36.
 
 ```bash
 ./gradlew :app:assembleDebug

@@ -93,8 +93,10 @@ fun Context.rounded(fill: Int, radius: Float, stroke: Int = 0, strokeW: Float = 
 fun Context.pressable(fill: Int, radius: Float, pressed: Int, stroke: Int = 0): StateListDrawable {
     val normal = rounded(fill, radius, stroke, 1f)
     val down = rounded(pressed, radius, stroke, 1f)
+    val focused = rounded(fill, radius, if (stroke != 0) stroke else pressed, 2f)
     return StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_pressed), down)
+        addState(intArrayOf(android.R.attr.state_focused), focused)
         addState(intArrayOf(), normal)
     }
 }
@@ -103,6 +105,13 @@ fun Context.pressable(fill: Int, radius: Float, pressed: Int, stroke: Int = 0): 
 fun View.buttonRole(label: String) {
     contentDescription = label
     isFocusable = true
+    setOnKeyListener { view, code, event ->
+        if (code != android.view.KeyEvent.KEYCODE_SPACE) false
+        else {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled && view.isEnabled) view.performClick()
+            true
+        }
+    }
     accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)

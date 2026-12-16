@@ -56,7 +56,7 @@ yoktur ya da üç dokunuş uzaktadır. HackKeys bunları tek katmana toplar.
 • Aksan/alternatif karakter popup'ı (ğ ü ö ş ç dahil)
 • Pano geçmişi (sabitleme, tek dokunuşla yapıştırma)
 • 6 grupta 200'den fazla emoji
-• Sesle yazma (isteğe bağlı, sistem tanıma motoru)
+• Sesle yazma (isteğe bağlı, yalnızca cihaz içi tanıma motoru)
 • 8 tema, 8 vurgu rengi, tuş yüksekliği/aralığı/yazı ölçeği
 • TalkBack için sanal tuş düğümleri ve parmakla keşif desteği
 
@@ -66,8 +66,8 @@ GİZLİLİK
 • Öğrenilen kelimeler, pano ve kısayollar yalnızca cihazda saklanır
 • Android otomatik yedeği kapalıdır
 • Parola alanlarında öneri, otomatik düzeltme ve öğrenme kapalıdır
-• Sesle yazma sistemdeki tanıma motorunu kullanır; motor sesi buluta
-  gönderebilir. İzin vermeden de tüm diğer özellikler çalışır.
+• Sesle yazma yalnızca cihaz içi tanıma motorunu kullanır; motor yoksa
+  sesle yazma kapalı kalır. İzin vermeden de tüm diğer özellikler çalışır.
 
 HackKeys açık kaynaklıdır (MIT). Piyasadaki "Hacker's Keyboard" uygulamasıyla
 bağlantılı değildir.
@@ -91,7 +91,7 @@ and code editors.
 • QWERTY and Turkish-Q layouts, compact mode, number row, one-hand mode
 • Swipe typing, word suggestions and careful autocorrect, all on-device
 • Clipboard history with pinning, 200+ emoji, 8 themes, TR/EN interface
-• Optional voice typing through the system recognizer
+• Optional voice typing, on-device recognition only (no network fallback)
 
 Privacy: no INTERNET permission, no server, no ads, no accounts, no analytics.
 Learned words, clipboard and snippets stay on the device and are excluded from
@@ -115,11 +115,13 @@ paylaşamaz. Formda verilecek yanıtlar:
 | Konum, kişiler, mesajlar, dosyalar, cihaz kimliği | Toplanmıyor |
 | Uygulama içi geçmiş (pano, öğrenilen kelimeler) | Yalnızca cihazda; toplanmıyor |
 
-> **Ses:** `RECORD_AUDIO` izni yalnızca isteğe bağlı sesle yazma içindir. Ses,
-> Android'in sistem tanıma motoruna aktarılır; HackKeys kayıt tutmaz ve ağ izni
-> olmadığı için kendisi hiçbir yere gönderemez. Tanıma motorunun kendi veri
-> politikası yayıncıya değil, motoru sağlayan tarafa aittir. Bu durum gizlilik
-> politikasında ve mağaza açıklamasında açıkça yazılmıştır.
+> **Ses:** `RECORD_AUDIO` izni yalnızca isteğe bağlı sesle yazma içindir.
+> HackKeys yalnızca Android'in cihaz içi tanıma motorunu kullanır
+> (`createOnDeviceSpeechRecognizer`); cihazda cihaz içi motor yoksa veya
+> Android 12'den eskiyse sesle yazma kapalı kalır ve ağ motoruna geçilmez.
+> HackKeys kayıt tutmaz; ayrıca `INTERNET` izni olmadığı için kendisi hiçbir
+> yere veri gönderemez. Ses, HackKeys sunucusuna değil, yalnızca cihazdaki
+> tanıma motoruna gider.
 
 ## 4. İzin beyanı
 
@@ -146,25 +148,29 @@ Voice typing is entirely optional; every other feature works without it.
 
 Beklenen sonuç: **Herkes (3+)**.
 
-## 6. Sürüm notları (v5.2.0)
+## 6. Sürüm notları (v5.3.0)
 
 ```text
-HackKeys 5.2
+HackKeys 5.3
 
+• Gerçek değiştirici kombinasyonları: Ctrl/Alt + ok tuşları doğru gönderiliyor.
+• Geliştirici araç satırı ve komut paleti araması eklendi.
+• Makrolar ham tuş kaydıyla çalışıyor (F1–F12, Ins, PgUp/PgDn dahil).
+• Editör yazımını redederse kelime yeniden deneniyor; kayıp yazım algılanıyor.
+• Öğrenilen kelime ve bigramlar dile göre ayrıldı; TR/EN karışması giderildi.
+• Kesme işaretli bağlam (don't, Ankara'da) düzeltme ve öneriye eklendi.
 • Parola alanlarında öneri, otomatik düzeltme, öğrenme ve kaydırarak yazma
   tamamen kapatıldı.
-• TalkBack için sanal tuş düğümleri ve Türkçe/İngilizce etiketler eklendi.
-• Açık temalarda kontrast iyileştirildi (Paper, Solar).
-• Boşluğa basılı tutunca QWERTY ↔ Türkçe Q geçişi eklendi.
-• Sil tuşunu sola kaydırarak son kelimeyi silme.
-• Release derlemesi R8 ile küçültüldü; APK yaklaşık 0,11 MB.
-• 16 birim testi, Android Lint ve CI derlemesi yeşil.
+• TalkBack için sanal tuş düğümleri ve Türkçe/İngilizce etiketler.
+• Release derlemesi R8 ile küçültüldü; APK yaklaşık 0,22 MB.
+• 208 birim testi ve 23 gerçek IME cihaz testi yeşil, Android Lint hatasız.
 ```
 
 ## 7. Yayın kontrol listesi
 
 - [x] İmzalı release APK ve AAB üretildi.
-- [x] Sürüm `5.2.0` / `versionCode 520` olarak güncellendi.
+- [x] Sürüm `5.3.0` / `versionCode 530` olarak güncellendi.
+- [x] `targetSdk` 36'ya çekildi (Play'in Ağustos 2026 sonrası yeni uygulama şartı).
 - [x] Ekran görüntüleri Play oranına getirildi.
 - [x] 512×512 ikon ve 1024×500 öne çıkan görsel üretildi.
 - [x] Mağaza metinleri, Data safety ve izin gerekçesi yazıldı.

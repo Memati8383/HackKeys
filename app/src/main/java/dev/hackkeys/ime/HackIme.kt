@@ -1,4 +1,5 @@
 package dev.hackkeys.ime
+import dev.hackkeys.ui.buttonRole
 
 import android.Manifest
 import android.content.ClipData
@@ -41,13 +42,20 @@ import android.widget.Toast
 import dev.hackkeys.BuildConfig
 import dev.hackkeys.MainActivity
 import dev.hackkeys.core.ClipboardStore
+import dev.hackkeys.core.CodeEditing
+import dev.hackkeys.core.CommandTemplate
+import dev.hackkeys.core.CorrectionUndo
+import dev.hackkeys.core.PaletteSearch
 import dev.hackkeys.core.Data
 import dev.hackkeys.core.InputRules
 import dev.hackkeys.core.Macros
+import dev.hackkeys.core.MacroProgram
 import dev.hackkeys.core.Palette
 import dev.hackkeys.core.Prefs
 import dev.hackkeys.core.SnippetStore
+import dev.hackkeys.core.SessionGate
 import dev.hackkeys.core.TextEngine
+import dev.hackkeys.core.TextDeletion
 import dev.hackkeys.core.Themes
 import dev.hackkeys.core.Tools
 import dev.hackkeys.ui.EmojiFaceView
@@ -97,6 +105,9 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         const val CMD_TOOLS = 101
         const val CMD_CUSTOM = 102
         const val CMD_SHORTCUTS = 103
+        const val CMD_SNIPPETS = 105
+        const val CMD_EDITING = 106
+        const val CMD_FAVORITES = 104
     }
 
     private lateinit var prefs: Prefs
@@ -119,6 +130,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var toolPage = Layouts.TOOL_SHELL
 
     private var cmdQuery = ""
+    private var clipQuery = ""
+    private var clipPinnedOnly = false
     private var cmdShowRecents = true
 
     private var recording = false
@@ -135,9 +148,12 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     )
 
     private var shift = false
+    private var selectionMode = false
     private var caps = false
     private var ctrl = false
     private var alt = false
+    private var ctrlRight = false
+    private var altRight = false
     private var ctrlLock = false
     private var altLock = false
 
@@ -145,6 +161,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var lastWord = ""
     private var composing = false
     private var lastSpaceAt = 0L
+    private val correctionUndo = CorrectionUndo()
+    private var correctionLearning: Triple<String, String, String?>? = null
+    private var selectionEnd = -1
+    private var correctionCursor = -1
 
     private var ei: EditorInfo? = null
     private var numeric = false
@@ -158,7 +178,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var ignoreClip = false
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        if (ignoreClip) return@OnPrimaryClipChangedListener
+        if (ignoreClip || prefs.incognito || passwordField || !prefs.clipHistory) return@OnPrimaryClipChangedListener
         val clip = cm?.primaryClip ?: return@OnPrimaryClipChangedListener
         if (clip.description.hasMimeType("image/*")) return@OnPrimaryClipChangedListener
         // Never archive what the user typed into a password field, even when the
@@ -172,6 +192,49 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private var speech: SpeechRecognizer? = null
+    private val voiceSession = SessionGate()
+    private val toolSession = SessionGate()
+    private val toolWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var toolRunning = false
+    private var macroConnection: InputConnection? = null
+    private var macroExpected: dev.hackkeys.core.EditorSnapshot? = null
+    private var macroCursor = -1
+    private val macroPlayback = dev.hackkeys.core.MacroPlayback(
+        schedule = { handler.postDelayed(it, 16L) },
+        apply = { step ->
+            val ic = macroConnection
+            if (ic == null || currentInputConnection !== ic || passwordField ||
+                macroExpected?.matches(editorSnapshot(ic)) != true) false
+            else {
+                val accepted = when (step) {
+                is MacroProgram.Step.Text -> ic.commitText(step.value, 1)
+                is MacroProgram.Step.Key -> {
+                    var meta = 0
+                    if ("CTRL" in step.modifiers) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+                    if ("ALT" in step.modifiers) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+                    if ("SHIFT" in step.modifiers) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+                    val code = tokenKeyCode(step.name) ?: shortcutKeyCode(step.name.single())
+                    val time = SystemClock.uptimeMillis()
+                    val down = ic.sendKeyEvent(KeyEvent(time, time, KeyEvent.ACTION_DOWN, code, 0, meta))
+                    val up = ic.sendKeyEvent(KeyEvent(time, time, KeyEvent.ACTION_UP, code, 0, meta))
+                    down && up
+                }
+                }
+                macroExpected = editorSnapshot(ic)
+                macroCursor = runCatching { ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0) }
+                    .getOrNull()?.let { it.startOffset + it.selectionEnd } ?: -1
+                accepted
+            }
+        },
+        completed = { accepted ->
+            macroConnection = null
+            macroExpected = null
+            lastWord = ""
+            refreshSuggestions()
+            updateStatus()
+            if (!accepted) toast(s("Makro durduruldu; editör işlemi kabul etmedi", "Macro stopped; editor rejected an operation"))
+        },
+    )
     private var listening = false
     private var voiceStatus: TextView? = null
     private var voicePartial: TextView? = null
@@ -226,9 +289,41 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         return r
     }
 
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        engine.endSession()
+        correctionLearning = null
+        cancelMacroPlayback()
+        toolSession.cancel()
+        stopVoice()
+        ei = info
+        passwordField = InputRules.isPasswordType(info?.inputType ?: 0)
+        learnAllowed = !passwordField && !prefs.incognito &&
+            ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+        currentWord = ""
+        lastWord = ""
+        composing = false
+    }
+
+    override fun onCurrentInputMethodSubtypeChanged(newSubtype: android.view.inputmethod.InputMethodSubtype?) {
+        super.onCurrentInputMethodSubtypeChanged(newSubtype)
+        val language = newSubtype?.languageTag?.substringBefore('-').orEmpty()
+        if (language == "tr" || language == "en") {
+            if (!finishComposing()) return
+            prefs.layout = if (language == "tr") "trq" else "qwerty"
+            rebuild()
+        }
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        cancelMacroPlayback()
+        toolSession.cancel()
+        stopVoice()
         ei = info
+        correctionUndo.clear()
+        selectionEnd = info?.initialSelEnd ?: -1
+        correctionCursor = -1
         passwordField = InputRules.isPasswordType(info?.inputType ?: 0)
         val opts = info?.imeOptions ?: 0
         learnAllowed = !passwordField && !prefs.incognito &&
@@ -238,10 +333,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         snippets.reload()
         macros.reload()
         shift = false; caps = false; ctrl = false; alt = false
+        ctrlRight = false; altRight = false
+        selectionMode = false
         ctrlLock = false; altLock = false
         layer = Layouts.LAYER_LETTERS
         panel = 0
         prompt = null
+        clipQuery = ""
         recording = false
         macroBuffer.setLength(0)
         currentWord = ""
@@ -257,37 +355,70 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
      * write at the old position.
      */
     override fun onUpdateSelection(
-        selectionStart: Int,
-        selectionEnd: Int,
-        composingStart: Int,
-        composingEnd: Int,
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
         candidatesStart: Int,
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(
-            selectionStart, selectionEnd, composingStart, composingEnd,
+            oldSelStart, oldSelEnd, newSelStart, newSelEnd,
             candidatesStart, candidatesEnd,
         )
-        if (composing && composingStart < 0) {
+        selectionEnd = newSelEnd
+        if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) toolSession.cancel()
+        if (macroPlayback.running && (newSelStart != newSelEnd || newSelEnd != macroCursor)) cancelMacroPlayback()
+        if (!composing && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) {
+            lastWord = if (proseAllowed() && !prefs.incognito && newSelStart == newSelEnd)
+                runCatching { dev.hackkeys.core.WordContext.previous(currentInputConnection?.getTextBeforeCursor(256, 0)?.toString().orEmpty()) }.getOrNull().orEmpty()
+            else ""
+            refreshSuggestions()
+        }
+        if (newSelStart != newSelEnd || newSelEnd != correctionCursor) correctionUndo.clear()
+        if (composing && (candidatesStart < 0 || candidatesEnd < 0 ||
+                newSelStart != candidatesEnd || newSelEnd != candidatesEnd)) {
+            currentInputConnection?.finishComposingText()
             currentWord = ""
+            lastWord = ""
             composing = false
             refreshSuggestions()
         }
     }
 
     override fun onFinishInput() {
+        engine.endSession()
+        cancelMacroPlayback()
+        toolSession.cancel()
         super.onFinishInput()
         engine.save()
         stopVoice()
         currentInputConnection?.finishComposingText()
         currentWord = ""
+        lastWord = ""
         composing = false
+        recording = false
+        macroBuffer.setLength(0)
+        prompt = null
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        stopVoice()
+        recording = false
+        macroBuffer.setLength(0)
+        super.onFinishInputView(finishingInput)
     }
 
     override fun onDestroy() {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        toolWorker.shutdownNow()
         engine.save()
         stopVoice()
         cm?.removePrimaryClipChangedListener(clipListener)
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -301,6 +432,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
      * indicators honest while still letting the app receive the event.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        cancelMacroPlayback()
         if (::prefs.isInitialized && prefs.hwMods) syncHardwareMods(keyCode, event)
         return super.onKeyDown(keyCode, event)
     }
@@ -320,6 +452,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             shift = event.isShiftPressed
             ctrl = event.isCtrlPressed
             alt = event.isAltPressed
+            ctrlRight = ctrl && event.metaState and KeyEvent.META_CTRL_RIGHT_ON != 0
+            altRight = alt && event.metaState and KeyEvent.META_ALT_RIGHT_ON != 0
         }
         updateMods()
     }
@@ -365,7 +499,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         // While a prompt is open the keys must be reachable: the in-keyboard buffer
         // is typed with the same surface, so show it over any open panel.
         if (panel == 0 || prompt != null) {
-            if (prompt == null && prefs.suggestions && !numeric && !terminal && !passwordField && !prefs.incognito) {
+            if (prompt == null && prefs.suggestions && proseAllowed() && !prefs.incognito) {
                 s.addView(buildSuggestionBar(), LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(34f),
                 ))
@@ -392,7 +526,16 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun configureCanvas(c: KeyCanvas) {
         c.palette = pal
-        c.turkish = prefs.isTurkishLayout()
+        c.turkish = turkishInput()
+        c.enterDescription = when ((ei?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_GO -> s("Git", "Go")
+            EditorInfo.IME_ACTION_SEARCH -> s("Ara", "Search")
+            EditorInfo.IME_ACTION_SEND -> s("Gönder", "Send")
+            EditorInfo.IME_ACTION_NEXT -> s("Sonraki", "Next")
+            EditorInfo.IME_ACTION_DONE -> s("Bitti", "Done")
+            EditorInfo.IME_ACTION_PREVIOUS -> s("Önceki", "Previous")
+            else -> s("Yeni satır", "New line")
+        }.let { if (((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) s("Yeni satır", "New line") else it }
         c.uiLang = prefs.uiLang
         c.keyHeightPx = effectiveKeyHeight()
         c.gapPx = dp(prefs.keyGap.toFloat())
@@ -400,21 +543,23 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         c.fontScale = prefs.fontScale / 100f
         c.previewEnabled = prefs.preview
         c.trailEnabled = prefs.trail
-        c.glideEnabled = prefs.glide && layer == Layouts.LAYER_LETTERS &&
-            !terminal && !numeric && !passwordField
+        c.glideEnabled = prefs.glide && layer == Layouts.LAYER_LETTERS && proseAllowed() && !prefs.incognito && !recording
         c.shiftOn = shift
         c.capsOn = caps
         c.ctrlOn = ctrl
         c.altOn = alt
+        c.ctrlRightOn = ctrlRight
+        c.altRightOn = altRight
         c.setRows(rows)
     }
 
     private fun currentRows(): List<List<Key>> {
         val showTop = prefs.topMode == "on" || (prefs.topMode == "auto" && terminal)
         val showCursor = prefs.cursorRow == "on" || (prefs.cursorRow == "auto" && terminal)
+        val full = prefs.fullLayout == "on" || (prefs.fullLayout == "auto" && terminal)
         return Layouts.rows(
             layer = layer,
-            turkish = prefs.isTurkishLayout(),
+            turkish = turkishInput(),
             compact = prefs.compact,
             numberRow = prefs.numberRow,
             hintDigits = true,
@@ -423,13 +568,19 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             toolPage = toolPage,
             showCursorRow = showCursor,
             numeric = numeric,
+            numericType = ei?.inputType ?: android.text.InputType.TYPE_CLASS_NUMBER,
+            full = full,
+            pinned = prefs.pinnedMacros(),
         )
     }
 
     private fun effectiveKeyHeight(): Int {
         val base = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
             (prefs.keyHeight * 0.82f).toInt() else prefs.keyHeight
-        return dp(base.toFloat())
+        val rowCount = rows.size.coerceAtLeast(1)
+        val overhead = (if (prefs.showToolbar) dp(38f) else 0) + dp(34f) + dp(46f) + (root?.paddingBottom ?: 0)
+        val budget = (resources.displayMetrics.heightPixels * 0.65f).toInt() - overhead
+        return minOf(dp(base.toFloat()), ((budget - dp(prefs.keyGap.toFloat()) * (rowCount + 1)) / rowCount).coerceAtLeast(dp(20f)))
     }
 
     private fun bodyHeight(): Int {
@@ -462,6 +613,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             setPadding(dp(4f), 0, dp(6f), 0)
         }
         status.setOnClickListener {
+            if (macroPlayback.running) { cancelMacroPlayback(); updateStatus(); return@setOnClickListener }
             // While recording, the status chip is the stop button.
             if (recording) stopRecording()
         }
@@ -527,11 +679,12 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun statusText(): String {
         val parts = ArrayList<String>(4)
+        if (macroPlayback.running) parts.add(s("■ DUR", "■ STOP"))
         if (recording) parts.add("● REC")
+        if (selectionMode) parts.add("SEL")
         if (prefs.incognito) parts.add(s("GİZLİ", "PRIVATE"))
-        if (ctrl) parts.add("⌃")
-        if (alt) parts.add("⌥")
-        if (caps) parts.add("⇪") else if (shift) parts.add("⇧")
+        val mods = dev.hackkeys.core.ModifierState.label(ctrl, ctrlRight, alt, altRight, shift, caps)
+        if (mods.isNotEmpty()) parts.add(mods)
         return parts.joinToString(" ")
     }
 
@@ -549,6 +702,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun showPanel(p: Int) {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        correctionUndo.clear()
+        selectionMode = false
         if (panel == 5 && p != 5) stopVoice()
         prompt = null
         if (p != 3) cmdQuery = ""
@@ -568,73 +725,63 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
         }
+        repeat(3) { i ->
+            val cell = tv("", if (i == 0) 13f else 12.5f, pal.text, mono = false)
+            cell.gravity = Gravity.CENTER
+            cell.maxLines = 1
+            cell.ellipsize = TextUtils.TruncateAt.END
+            cell.setPadding(dp(8f), 0, dp(8f), 0)
+            cell.background = pressable(0x00000000, 6f, Themes.alpha(pal.accent, 18))
+            cell.buttonRole("")
+            cell.setOnClickListener {
+                displayedSuggestions.getOrNull(i)?.let { word -> onFeedback(); pickSuggestion(word) }
+            }
+            bar.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
         suggBar = bar
         return bar
     }
 
     private fun refreshSuggestions() {
         val bar = suggBar ?: return
-        bar.removeAllViews()
-        val list = if (currentWord.isNotEmpty()) {
-            engine.suggestions(currentWord, lastWord, 3)
-        } else {
-            engine.nextWords(lastWord, 3)
-        }
-        displayedSuggestions = list
-        if (list.isEmpty()) {
-            if (currentWord.isNotEmpty()) {
-                val word = tv(applyCase(currentWord, currentWord), 13f, pal.text, mono = false, bold = true)
-                word.gravity = Gravity.CENTER_VERTICAL
-                word.setPadding(dp(10f), 0, dp(10f), 0)
-                bar.addView(word, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-                val hint = tv(
-                    if (prefs.uiLang == "tr") "boşluk → bitir" else "space → commit",
-                    10f, Themes.alpha(pal.muted, 225), mono = true,
-                )
-                hint.gravity = Gravity.CENTER
-                hint.letterSpacing = 0.08f
-                bar.addView(hint, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f))
-                return
-            }
-            val hint = tv(
-                if (prefs.isTurkishLayout()) "kaydır · dokun · yaz" else "swipe · tap · type",
-                10f, Themes.alpha(pal.muted, 225), mono = true,
-            )
-            hint.gravity = Gravity.CENTER
-            hint.letterSpacing = 0.08f
-            bar.addView(hint, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        if (!prefs.suggestions || !proseAllowed() || prefs.incognito || recording) {
+            displayedSuggestions = emptyList()
+            for (i in 0 until bar.childCount) bar.getChildAt(i).visibility = View.INVISIBLE
             return
         }
-        for ((i, word) in list.withIndex()) {
-            if (i > 0) {
-                val div = View(this)
-                div.setBackgroundColor(Themes.alpha(pal.line, 180))
-                bar.addView(div, LinearLayout.LayoutParams(dp(1f), dp(14f)))
-            }
-            val cell = tv(
-                applyCase(word, currentWord),
-                if (i == 0) 13f else 12.5f,
-                if (i == 0) pal.text else Themes.alpha(pal.text, 210),
-                mono = false,
-            )
-            cell.gravity = Gravity.CENTER
-            cell.maxLines = 1
-            cell.ellipsize = TextUtils.TruncateAt.END
-            cell.setPadding(dp(8f), 0, dp(8f), 0)
-            cell.background = pressable(0x00000000, 6f, Themes.alpha(pal.accent, 18))
-            cell.setOnClickListener {
-                onFeedback()
-                pickSuggestion(word)
-            }
-            bar.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        val list = if (currentWord.isNotEmpty()) {
+            engine.decide(currentWord, lastWord, turkishInput()).suggestions
+        } else {
+            engine.nextWords(lastWord, 3, turkishInput())
+        }
+        // Always offer a literal escape hatch, including names and new vocabulary.
+        val visible = if (currentWord.isNotEmpty() && currentWord !in list)
+            (list.take(2) + currentWord) else list
+        displayedSuggestions = visible
+        for (i in 0 until bar.childCount) {
+            val cell = bar.getChildAt(i) as TextView
+            val word = visible.getOrNull(i)
+            cell.visibility = if (word != null || (i == 0 && list.isEmpty())) View.VISIBLE else View.INVISIBLE
+            cell.isEnabled = word != null
+            cell.isFocusable = word != null
+            cell.importantForAccessibility = if (word != null) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            cell.text = word?.let { applyCase(it, currentWord) } ?: if (currentWord.isNotEmpty()) currentWord else s("kaydır · dokun · yaz", "swipe · tap · type")
+            cell.contentDescription = cell.text
         }
     }
 
     private fun pickSuggestion(word: String) {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        if (recording) { toast(s("Kayıt sırasında öneriler kapalı", "Suggestions are disabled while recording")); return }
+        if (!prefs.suggestions || !proseAllowed() || prefs.incognito || word !in displayedSuggestions) return
+        correctionUndo.clear()
+        selectionMode = false
         val text = applyCase(word, currentWord)
         val ic = currentInputConnection ?: return
-        ic.commitText(text + " ", 1)
-        engine.learn(text, lastWord)
+        if (!editorAccepted { ic.commitText(text + " ", 1) }) return
+        if (!commitApplied(ic, text + " ")) { refreshSuggestions(); return }
+        if (canLearn()) engine.learn(text, lastWord, turkishInput())
         lastWord = text
         currentWord = ""
         composing = false
@@ -651,6 +798,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val ic = currentInputConnection ?: return
         var c = ch
         if (shift || caps) c = applyShift(c)
+        else if (c.length == 1 && c[0].isLetter() && automaticCaps()) c = upper(c[0]).toString()
 
         // A held modifier turns the key into a real shortcut instead of text.
         if (ctrl || alt) {
@@ -658,16 +806,30 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             return
         }
 
-        if (c.length == 1 && handlePairOrSkip(ic, c[0])) {
+        if (recording) {
+            if (!editorAccepted { ic.commitText(c, 1) }) return
+            resetShift()
+            return
+        }
+
+        val wordApostrophe = c == "'" && currentWord.isNotEmpty() && !terminal && proseAllowed()
+        if (!wordApostrophe && c.length == 1 && handlePairOrSkip(ic, c[0])) {
             resetShift()
             refreshSuggestions()
             return
         }
 
-        if (c.length == 1 && c[0].isLetter() && !terminal) {
-            currentWord += c
+        if (c.length == 1 && (c[0].isLetter() || wordApostrophe) && !terminal && !passwordField) {
+            if (currentWord.isEmpty() && proseAllowed() && !prefs.incognito) {
+                lastWord = runCatching { dev.hackkeys.core.WordContext.previous(ic.getTextBeforeCursor(256, 0)?.toString().orEmpty()) }
+                    .getOrNull().orEmpty()
+            }
+            if (currentWord.isNotEmpty()) resyncCurrentWord(ic)
+            if (currentWord.length >= 128 && !finishComposing()) return
+            val proposed = currentWord + c
+            if (!editorAccepted { ic.setComposingText(proposed, 1) }) return
+            currentWord = proposed
             composing = true
-            ic.setComposingText(currentWord, 1)
             if (shift && !caps) {
                 shift = false
                 updateMods()
@@ -676,8 +838,9 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             return
         }
 
-        finalizeWord()
-        if (terminal && prefs.rawTerminal) sendCharKeys(c) else ic.commitText(c, 1)
+        if (!finalizeWord()) return
+        if (terminal && prefs.rawTerminal) sendCharKeys(c) else if (!editorAccepted { ic.commitText(c, 1) }) return
+        if (c.any { it == '.' || it == '!' || it == '?' || it == '\n' }) lastWord = ""
         resetShift()
         refreshSuggestions()
     }
@@ -706,13 +869,15 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun handlePairOrSkip(ic: InputConnection, c: Char): Boolean {
-        if (terminal || passwordField || !prefs.autoPair) return false
+        if (!proseAllowed() || !prefs.autoPair || recording) return false
+        if (c !in OPENERS && c !in CLOSERS) return false
+        if (!finishComposing()) return true
         val close = OPENERS[c]
         val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
 
         // Typing an opening bracket around a selection wraps it.
         if (!selected.isNullOrEmpty() && close != null) {
-            ic.commitText("$c$selected$close", 1)
+            if (!editorAccepted { ic.commitText("$c$selected$close", 1) }) return true
             currentWord = ""
             composing = false
             lastWord = ""
@@ -731,13 +896,18 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         if (before == "\\") return false
         // Quotes only pair in code-like positions so prose stays natural.
         if ((c == '"' || c == '\'') && before !in QUOTE_CONTEXT) return false
-        ic.commitText("$c$close", 1)
+        if (!editorAccepted { ic.commitText("$c$close", 1) }) return true
         sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
         return true
     }
 
     private fun sendCombo(ch: Char) {
-        finishComposing()
+        if (!finishComposing()) return
+        if (recording) {
+            sendCharKeys(ch.toString())
+            resetShift(); resetMods()
+            return
+        }
         val lower = ch.lowercaseChar()
         if (!terminal && ctrl && !alt) {
             when (lower) {
@@ -781,61 +951,101 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val events = runCatching { map.getEvents(chars) }.getOrNull()
         if (events.isNullOrEmpty()) {
             // No key mapping (emoji, composed glyphs): fall back to text.
-            ic.commitText(ch, 1)
+            editorAccepted { ic.commitText(ch, 1) }
             return
         }
         val meta = metaState()
         for (e in events) {
-            val t = SystemClock.uptimeMillis()
-            val m = meta or e.metaState
-            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, e.keyCode, 0, m))
-            ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, e.keyCode, 0, m))
+            if (!editorAccepted { ic.sendKeyEvent(KeyEvent(e.downTime, e.eventTime, e.action, e.keyCode,
+                e.repeatCount, meta or e.metaState)) }) return
         }
     }
 
-    private fun metaState(): Int {
-        var meta = 0
-        if (ctrl) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-        if (alt) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
-        if (shift || caps) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
-        return meta
-    }
+    private fun metaState(): Int =
+        dev.hackkeys.core.ModifierState.meta(ctrl, ctrlRight, alt, altRight, shift || caps)
 
-    private fun finishComposing() {
+    private fun finishComposing(): Boolean {
         if (composing) {
-            currentInputConnection?.finishComposingText()
+            val ic = currentInputConnection ?: return false
+            if (!editorAccepted { ic.finishComposingText() }) return false
             currentWord = ""
             composing = false
         }
+        return true
     }
 
-    private fun finalizeWord() {
-        val ic = currentInputConnection ?: return
-        if (currentWord.isEmpty()) return
-        if (composing) ic.finishComposingText()
-        if (canLearn()) engine.learn(currentWord, lastWord)
+    private fun finalizeWord(): Boolean {
+        val ic = currentInputConnection ?: return false
+        if (currentWord.isEmpty()) return true
+        if (composing && !editorAccepted { ic.finishComposingText() }) return false
+        if (canLearn()) engine.learn(currentWord, lastWord, turkishInput())
         lastWord = if (passwordField) "" else currentWord
         currentWord = ""
         composing = false
+        return true
+    }
+
+    private fun replaceBefore(ic: InputConnection, before: String, replacement: String): Boolean =
+        replaceLine(ic, CodeEditing.LineSpan(before, ""), replacement)
+
+    /** Editor text before the cursor, or null when the field cannot be read. */
+    private fun editorTextBefore(ic: InputConnection, length: Int): String? =
+        runCatching { ic.getTextBeforeCursor(length, 0)?.toString() }.getOrNull()
+
+    /**
+     * A remote InputConnection can report success while the editor drops the
+     * write. Read the editor's own text and restore the composing word when the
+     * commit did not land, so the next keystroke retries instead of losing text.
+     */
+    private fun commitApplied(ic: InputConnection, expected: String): Boolean {
+        if (!proseAllowed() || passwordField) return true
+        val actual = editorTextBefore(ic, expected.length) ?: return true
+        if (dev.hackkeys.core.ComposingSync.commitApplied(actual, expected)) return true
+        val recovered = dev.hackkeys.core.ComposingSync.recover(actual)
+        currentWord = recovered
+        composing = recovered.isNotEmpty()
+        return false
+    }
+
+    /** Adopts the editor's text when it no longer matches the local word. */
+    private fun resyncCurrentWord(ic: InputConnection) {
+        if (currentWord.isEmpty()) return
+        val actual = editorTextBefore(ic, currentWord.length) ?: return
+        if (actual == currentWord) return
+        val recovered = dev.hackkeys.core.ComposingSync.recover(actual)
+        currentWord = recovered
+        composing = recovered.isNotEmpty()
     }
 
     private fun commitSpace() {
         val ic = currentInputConnection ?: return
+        if (recording) { editorAccepted { ic.commitText(" ", 1) }; resetShift(); return }
+        // The editor may have dropped the last composing write; adopt its text.
+        resyncCurrentWord(ic)
         if (currentWord.isEmpty()) {
             val now = SystemClock.uptimeMillis()
-            if (prefs.doubleSpace && !terminal && !passwordField && now - lastSpaceAt in 1..360) {
+            if (prefs.doubleSpace && proseAllowed() && !recording && now - lastSpaceAt in 1..360) {
                 // The previous tap may have added a second space (for example right
                 // after a suggestion). Drop the trailing spaces before the period.
-                val before = ic.getTextBeforeCursor(3, 0)?.toString().orEmpty()
+                val before = ic.getTextBeforeCursor(8, 0)?.toString().orEmpty()
                 var spaces = 0
                 while (spaces < before.length && spaces < 2 &&
                     before[before.length - 1 - spaces] == ' '
                 ) spaces++
-                if (spaces > 0) ic.deleteSurroundingText(spaces, 0)
-                ic.commitText(". ", 1)
+                if (spaces > 0 && InputRules.canInsertPeriod(before)) {
+                    ic.beginBatchEdit()
+                    try {
+                        if (!replaceBefore(ic, " ".repeat(spaces), ". ")) return
+                        lastWord = ""
+                    } finally {
+                        ic.endBatchEdit()
+                    }
+                } else {
+                    if (!editorAccepted { ic.commitText(" ", 1) }) return
+                }
                 lastSpaceAt = 0L
             } else {
-                ic.commitText(" ", 1)
+                if (!editorAccepted { ic.commitText(" ", 1) }) return
                 lastSpaceAt = now
             }
             resetShift()
@@ -846,12 +1056,17 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         // Password fields are committed verbatim: no snippet expansion, no
         // autocorrect and no learning, so a credential can never be altered or
         // stored in the on-device dictionary.
-        val expansion = if (passwordField) null else snippets.expand(currentWord)
+        val expansion = if (!proseAllowed() || recording) null else snippets.expand(currentWord)
         val finalWord = if (passwordField) currentWord
-            else expansion ?: engine.autocorrect(currentWord) ?: currentWord
+            else expansion ?: (if (proseAllowed() && !recording) engine.decide(currentWord, lastWord, turkishInput()).correction else null) ?: currentWord
         val cased = applyCase(finalWord, currentWord)
-        ic.commitText("$cased ", 1)
-        if (expansion == null && canLearn()) engine.learn(cased, lastWord)
+        if (!editorAccepted { ic.commitText("$cased ", 1) }) return
+        if (!commitApplied(ic, "$cased ")) { refreshSuggestions(); return }
+        correctionCursor = if (selectionEnd >= 0) selectionEnd + cased.length - currentWord.length + 1 else -1
+        correctionUndo.remember(currentWord, cased)
+        correctionLearning = if (expansion == null && cased != currentWord && canLearn() && prefs.learn)
+            Triple(currentWord, cased, lastWord) else null
+        if (expansion == null && canLearn()) engine.learn(cased, lastWord, turkishInput())
         lastWord = if (passwordField) "" else cased
         currentWord = ""
         composing = false
@@ -862,6 +1077,27 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun handleBackspace() {
         val ic = currentInputConnection ?: return
+        if (recording) { sendKey(KeyEvent.KEYCODE_DEL, metaState()); resetMods(); return }
+        if (!ctrl && !alt && currentWord.isEmpty() && ic.getSelectedText(0).isNullOrEmpty()) {
+            val length = correctionUndo.expectedLength()
+            val before = if (length > 0) ic.getTextBeforeCursor(length, 0)?.toString().orEmpty() else ""
+            val undo = correctionUndo.peek(before)
+            if (undo != null) {
+                ic.beginBatchEdit()
+                try {
+                    if (!replaceBefore(ic, before, undo.original)) return
+                    correctionLearning?.let { (typed, committed, previous) ->
+                        engine.rejectCorrection(typed, committed, previous, turkishInput())
+                    }
+                    correctionLearning = null
+                    correctionUndo.clear()
+                } finally { ic.endBatchEdit() }
+                lastWord = ""
+                lastSpaceAt = 0L
+                refreshSuggestions()
+                return
+            }
+        }
         // Ctrl / Alt + backspace deletes the previous word, like a desktop shell.
         if (ctrl || alt) {
             deleteWord()
@@ -870,7 +1106,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         }
         // Replace an active selection first: backspace must delete what is selected.
         if (!ic.getSelectedText(0).isNullOrEmpty()) {
-            ic.commitText("", 1)
+            if (!editorAccepted { ic.commitText("", 1) }) return
             currentWord = ""
             composing = false
             lastWord = ""
@@ -878,34 +1114,42 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             return
         }
         // An empty auto-paired pair is removed as a whole: (|) → nothing.
-        if (!terminal && prefs.autoPair && currentWord.isEmpty() && deleteEmptyPair(ic)) {
+        if (!terminal && !passwordField && prefs.autoPair && currentWord.isEmpty() && deleteEmptyPair(ic)) {
             lastWord = ""
             refreshSuggestions()
             return
         }
         if (currentWord.isNotEmpty()) {
-            currentWord = currentWord.dropLast(1)
+            val proposed = currentWord.dropLast(TextDeletion.previousCluster(currentWord))
+            if (!editorAccepted { ic.setComposingText(proposed, 1) }) return
+            currentWord = proposed
             if (currentWord.isEmpty()) {
                 // The composing region itself is removed here; deleting one more
                 // character around it used to eat the space before the word.
-                ic.setComposingText("", 1)
                 ic.finishComposingText()
-            } else {
-                ic.setComposingText(currentWord, 1)
             }
             composing = currentWord.isNotEmpty()
             refreshSuggestions()
         } else {
-            ic.deleteSurroundingText(1, 0)
+            if (terminal) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                return
+            }
+            val before = ic.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+            val count = TextDeletion.previousCluster(before)
+            if (count == 0 || !ic.deleteSurroundingText(count, 0)) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            }
             lastWord = ""
             refreshSuggestions()
         }
     }
 
-    private fun deleteWord() {
+    private fun deleteWord(fromSwipe: Boolean = false) {
+        correctionUndo.clear()
         val ic = currentInputConnection ?: return
         if (!ic.getSelectedText(0).isNullOrEmpty()) {
-            ic.commitText("", 1)
+            if (!editorAccepted { ic.commitText("", 1) }) return
             currentWord = ""
             composing = false
             lastWord = ""
@@ -913,7 +1157,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             return
         }
         if (composing || currentWord.isNotEmpty()) {
-            ic.setComposingText("", 1)
+            if (!editorAccepted { ic.setComposingText("", 1) }) return
             ic.finishComposingText()
             currentWord = ""
             composing = false
@@ -921,16 +1165,15 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             refreshSuggestions()
             return
         }
-        val before = ic.getTextBeforeCursor(96, 0)?.toString() ?: ""
+        val before = ic.getTextBeforeCursor(1024, 0)?.toString() ?: ""
         // Nothing to swallow when the cursor sits right after a space: the single
         // backspace on touch-down already removed the whole last word.
-        if (before.isEmpty() || before.last().isWhitespace()) {
+        if (before.isEmpty() || (fromSwipe && before.last().isWhitespace())) {
             refreshSuggestions()
             return
         }
-        val match = Regex("(\\S+)\\s*$").find(before)
-        val n = match?.value?.length?.coerceAtLeast(1) ?: 1
-        ic.deleteSurroundingText(n, 0)
+        val n = TextDeletion.previousWord(before)
+        if (!editorAccepted { ic.deleteSurroundingText(n, 0) }) return
         lastWord = ""
         refreshSuggestions()
     }
@@ -941,28 +1184,33 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val after = runCatching { ic.getTextAfterCursor(1, 0)?.toString() }.getOrNull() ?: return false
         if (before.length != 1 || after.length != 1) return false
         if (OPENERS[before[0]] != after[0]) return false
-        ic.deleteSurroundingText(1, 1)
-        return true
+        return editorAccepted { ic.deleteSurroundingText(1, 1) }
     }
 
     private fun commitEnter() {
         val ic = currentInputConnection ?: return
-        finalizeWord()
+        if (recording) { sendKey(KeyEvent.KEYCODE_ENTER, metaState()); return }
+        if (!finishComposing()) return
+        lastWord = ""
         val opts = ei?.imeOptions ?: 0
         val action = opts and EditorInfo.IME_MASK_ACTION
         val newline = opts and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0
         if (!newline && action != 0 && action != EditorInfo.IME_ACTION_NONE &&
             action != EditorInfo.IME_ACTION_UNSPECIFIED
         ) {
-            ic.performEditorAction(action)
-        } else if (!terminal && prefs.smartIndent && isMultilineText()) {
-            // Continue the current indentation, like an editor would.
+            if (!editorAccepted { ic.performEditorAction(action) }) return
+        } else if (!terminal && !passwordField && prefs.smartIndent && isMultilineText()) {
             val before = runCatching { ic.getTextBeforeCursor(512, 0)?.toString() }
                 .getOrNull().orEmpty()
-            val line = before.substringAfterLast('\n')
-            val indent = line.takeWhile { it == ' ' || it == '\t' }
-            if (indent.isEmpty()) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-            else ic.commitText("\n$indent", 1)
+            val after = runCatching { ic.getTextAfterCursor(1, 0)?.toString() }.getOrNull().orEmpty()
+            val insertion = CodeEditing.newline(before, after)
+            ic.beginBatchEdit()
+            try {
+                if (!editorAccepted { ic.commitText(insertion.text, 1) }) return
+                repeat(insertion.moveLeft) { sendKey(KeyEvent.KEYCODE_DPAD_LEFT) }
+            } finally {
+                ic.endBatchEdit()
+            }
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
@@ -977,50 +1225,137 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun insertIndent() {
+        if (passwordField) return
         if (terminal) {
             sendKey(KeyEvent.KEYCODE_TAB)
         } else {
-            commitTextDirect("  ")
+            val ic = currentInputConnection ?: return
+            if (!finishComposing()) return
+            val selected = ic.getSelectedText(0)?.toString()
+            if (selected.isNullOrEmpty()) commitTextDirect("  ")
+            else editorAccepted { ic.commitText(CodeEditing.indentSelection(selected, false), 1) }
         }
         resetMods()
     }
 
     private fun dedent() {
+        if (passwordField) return
         val ic = currentInputConnection ?: return
         if (terminal) {
             sendKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
             return
         }
-        val before = runCatching { ic.getTextBeforeCursor(2, 0)?.toString() }.getOrNull().orEmpty()
-        val n = before.length - before.trimStart(' ').length
-        if (n > 0) ic.deleteSurroundingText(n, 0)
-    }
-
-    /**
-     * Duplicates the current line. Uses Home/End with Shift so it follows whatever
-     * "line" means to the editor (wrapped lines included).
-     */
-    private fun duplicateLine() {
-        val ic = currentInputConnection ?: return
-        finishComposing()
-        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
-        sendKey(KeyEvent.KEYCODE_MOVE_HOME, shift)
-        sendKey(KeyEvent.KEYCODE_MOVE_END, shift)
-        val line = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
-        if (line.isNullOrEmpty()) {
-            refreshSuggestions()
+        if (!finishComposing()) return
+        val selected = ic.getSelectedText(0)?.toString()
+        if (!selected.isNullOrEmpty()) {
+            editorAccepted { ic.commitText(CodeEditing.indentSelection(selected, true), 1) }
             return
         }
-        ic.commitText(line + "\n" + line, 1)
+        val before = runCatching { ic.getTextBeforeCursor(2, 0)?.toString() }.getOrNull().orEmpty()
+        val n = before.length - before.trimStart(' ').length
+        if (n > 0) editorAccepted { ic.deleteSurroundingText(n, 0) }
+    }
+
+    private fun editableLine(): CodeEditing.LineSpan? {
+        if (terminal || passwordField) {
+            toast(s("Bu alanda satır düzenleme kapalı", "Line editing is unavailable in this field"))
+            return null
+        }
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(4096, 0)?.toString() ?: return null
+        val after = ic.getTextAfterCursor(4096, 0)?.toString() ?: return null
+        return CodeEditing.lineSpan(before, after, 4096).also {
+            if (it == null) toast(s("Satır çok uzun; metin değiştirilmedi", "Line too long; text was not changed"))
+        }
+    }
+
+    /** Duplicate selection verbatim, or the bounded logical line without synthetic selection. */
+    private fun duplicateLine() {
+        if (terminal || passwordField) return
+        val ic = currentInputConnection ?: return
+        if (!finishComposing()) return
+        selectionMode = false
+        val selected = ic.getSelectedText(0)?.toString()
+        if (!selected.isNullOrEmpty()) {
+            if (selected.length > 32_000) return
+            if (!editorAccepted { ic.commitText(selected + selected, 1) }) return
+        } else {
+            val line = editableLine() ?: return
+            ic.beginBatchEdit()
+            try {
+                if (!replaceLine(ic, line, line.text + "\n" + line.text)) return
+            } finally { ic.endBatchEdit() }
+        }
         lastWord = ""
         refreshSuggestions()
     }
 
-    private fun commentLine() {
+    private fun lineAction(delete: Boolean) {
+        if (terminal || passwordField) return
         val ic = currentInputConnection ?: return
-        finishComposing()
-        sendKey(KeyEvent.KEYCODE_MOVE_HOME)
-        ic.commitText("// ", 1)
+        if (!finishComposing()) return
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            toast(s("Önce seçimi kapat", "Clear the selection first"))
+            return
+        }
+        val line = editableLine() ?: return
+        selectionMode = false
+        if (!delete) {
+            if (selectionEnd < line.left.length) return
+            if (!editorAccepted { ic.setSelection(selectionEnd - line.left.length, selectionEnd + line.right.length) }) return
+        } else {
+            // Remove a following newline, or the preceding one for the final line.
+            val after = ic.getTextAfterCursor(line.right.length + 1, 0)?.toString().orEmpty()
+            val before = ic.getTextBeforeCursor(line.left.length + 2, 0)?.toString().orEmpty()
+            val prefix = before.dropLast(line.left.length)
+            val deletion = CodeEditing.deleteLine(line, prefix, after.drop(line.right.length))
+            if (!editorAccepted { ic.deleteSurroundingText(deletion.before, deletion.after) }) return
+        }
+        lastWord = ""
+        refreshSuggestions()
+        updateStatus()
+    }
+
+    private fun wrapSelection(opener: Char) {
+        if (terminal || passwordField) return
+        val ic = currentInputConnection ?: return
+        if (!finishComposing()) return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        if (selected.length > 32_000) return
+        selectionMode = false
+        if (!editorAccepted { ic.commitText(CodeEditing.surround(selected, opener), 1) }) return
+        if (selected.isEmpty()) sendKey(KeyEvent.KEYCODE_DPAD_LEFT)
+        lastWord = ""
+        refreshSuggestions()
+        updateStatus()
+    }
+
+    private fun commentLine() {
+        if (terminal || passwordField) return
+        val ic = currentInputConnection ?: return
+        if (!finishComposing()) return
+        val selected = ic.getSelectedText(0)?.toString()
+        if (!selected.isNullOrEmpty()) {
+            if (!editorAccepted { ic.commitText(CodeEditing.toggleComment(selected), 1) }) return
+        } else if (!terminal) {
+            val line = editableLine() ?: return
+            val left = line.left
+            val right = line.right
+            val commented = CodeEditing.toggleComment(left + right)
+            val cursor = selectionEnd
+            ic.beginBatchEdit()
+            try {
+                if (!replaceLine(ic, line, commented)) return
+                val target = cursor - left.length + (commented.length - right.length).coerceAtLeast(0)
+                if (cursor < left.length || !ic.setSelection(target, target)) {
+                    repeat(right.codePointCount(0, right.length)) { sendKey(KeyEvent.KEYCODE_DPAD_LEFT) }
+                }
+            } finally {
+                ic.endBatchEdit()
+            }
+        } else {
+            return
+        }
         lastWord = ""
         refreshSuggestions()
     }
@@ -1043,6 +1378,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             it.capsOn = caps
             it.ctrlOn = ctrl
             it.altOn = alt
+            it.ctrlRightOn = ctrlRight
+            it.altRightOn = altRight
             it.invalidate()
         }
         updateStatus()
@@ -1056,13 +1393,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun resetMods() {
-        if (ctrl && !ctrlLock) ctrl = false
-        if (alt && !altLock) alt = false
+        if (ctrl && !ctrlLock) { ctrl = false; ctrlRight = false }
+        if (alt && !altLock) { alt = false; altRight = false }
         updateMods()
     }
 
     private fun sendCtrl(c: Char) {
-        finishComposing()
+        if (!finishComposing()) return
         val code = KeyEvent.KEYCODE_A + (c.lowercaseChar() - 'a')
         val meta = metaState() or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         sendKey(code, meta)
@@ -1072,25 +1409,28 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun sendKey(code: Int, meta: Int = 0) {
         val ic = currentInputConnection ?: return
         val t = SystemClock.uptimeMillis()
-        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta))
-        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, meta))
+        val down = runCatching { ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta)) }.getOrDefault(false)
+        val up = runCatching { ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, meta)) }.getOrDefault(false)
+        editorAccepted { down && up }
     }
 
     private fun sendAction(code: Int) {
-        finishComposing()
-        sendKey(code, metaState())
+        if (!finishComposing()) return
+        val selecting = selectionMode && code in setOf(KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN)
+        sendKey(code, metaState() or if (selecting) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0)
         resetMods()
     }
 
     private fun applyCase(candidate: String, typed: String): String {
-        if (typed.isEmpty()) return candidate
-        val first = typed[0]
-        if (!first.isLetter()) return candidate
-        if (first.isUpperCase()) {
-            val allUpper = typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() }
-            return if (allUpper) candidate.uppercase(trLocale()) else cap(candidate)
-        }
-        return candidate
+        return dev.hackkeys.core.WordCase.apply(candidate, typed, turkishInput())
+    }
+
+    private inline fun editorAccepted(operation: () -> Boolean): Boolean {
+        val accepted = runCatching(operation).getOrDefault(false)
+        if (!accepted) toast(s("Editör işlemi kabul etmedi; yazma durumu korunuyor", "Editor rejected the operation; typing state retained"))
+        return accepted
     }
 
     private fun cap(s: String): String {
@@ -1100,7 +1440,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun upper(c: Char): Char {
-        if (!prefs.isTurkishLayout()) return c.uppercaseChar()
+        if (!turkishInput()) return c.uppercaseChar()
         return when (c) {
             'i' -> 'İ'
             'ı' -> 'I'
@@ -1109,12 +1449,36 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     private fun trLocale(): Locale =
-        if (prefs.isTurkishLayout()) Locale("tr", "TR") else Locale.ROOT
+        if (turkishInput()) Locale("tr", "TR") else Locale.ROOT
+
+    private fun turkishInput(): Boolean = prefs.isTurkishLayout() &&
+        ((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_FORCE_ASCII) == 0
+
+    private fun automaticCaps(): Boolean {
+        if (recording || !proseAllowed()) return false
+        val type = ei?.inputType ?: return false
+        val flags = type and (android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+            android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        return flags != 0 && runCatching { (currentInputConnection?.getCursorCapsMode(flags) ?: 0) != 0 }.getOrDefault(false)
+    }
+
+    private fun replaceLine(ic: InputConnection, line: CodeEditing.LineSpan, text: String): Boolean = editorAccepted {
+        val extracted = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        val cursor = extracted?.takeIf { it.selectionStart == it.selectionEnd }
+            ?.let { it.startOffset + it.selectionEnd } ?: selectionEnd
+        dev.hackkeys.core.EditorReplacement.replace(object : dev.hackkeys.core.EditorReplacement.Port {
+            override fun select(start: Int, end: Int) = ic.setSelection(start, end)
+            override fun selectedText() = ic.getSelectedText(0)?.toString()
+            override fun commit(text: String) = ic.commitText(text, 1)
+        }, cursor, line.left, line.right, text)
+    }
 
     /** Keyboard-surface translator. Only the setup app owns the language switch. */
     private fun s(tr: String, en: String): String = if (prefs.uiLang == "tr") tr else en
 
-    private fun canLearn(): Boolean = learnAllowed && !prefs.incognito && !passwordField
+    private fun canLearn(): Boolean = learnAllowed && !prefs.incognito && proseAllowed()
+
+    private fun proseAllowed(): Boolean = !terminal && InputRules.allowsProse(ei?.inputType ?: 0)
 
     private fun isTerminal(info: EditorInfo?): Boolean {
         if (info == null) return false
@@ -1126,9 +1490,42 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     // ------------------------------------------------------------------ KeyCanvas.Listener
 
+    override fun onRepeatKey(key: Key, ctrl: Boolean, alt: Boolean, shift: Boolean) {
+        val savedCtrl = this.ctrl
+        val savedAlt = this.alt
+        val savedShift = this.shift
+        this.ctrl = ctrl
+        this.alt = alt
+        this.shift = shift
+        try { onKey(key) } finally {
+            this.ctrl = savedCtrl
+            this.alt = savedAlt
+            this.shift = savedShift
+            updateMods()
+        }
+    }
+
     override fun onKey(key: Key) {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        if (key.kind != KeyKind.BACKSPACE) correctionUndo.clear()
         prompt?.let { p -> promptKey(p, key); return }
-        if (recording) recordKey(key)
+        if (key.kind in setOf(KeyKind.CHAR, KeyKind.SPACE, KeyKind.ENTER, KeyKind.BACKSPACE)) {
+            if (selectionMode) { selectionMode = false; updateStatus() }
+        }
+        if (recording) {
+            if (key.kind == KeyKind.CUSTOM && key.cmd !in setOf("tool:next", "tool:prev")) {
+                toast(s("Bu düzenleme kayıt sırasında kapalı", "This edit is disabled while recording"))
+                return
+            }
+            if (key.kind == KeyKind.CHAR && (ctrl || alt) &&
+                (key.label.length != 1 || shortcutKeyCode(key.label[0].uppercaseChar()) == KeyEvent.KEYCODE_UNKNOWN)) {
+                toast(s("Bu kısayol makro biçiminde desteklenmiyor", "This shortcut is not supported by the macro format"))
+                return
+            }
+            if (macroBuffer.length >= 7900) { stopRecording(); return }
+            recordKey(key)
+        }
         when (key.kind) {
             KeyKind.CHAR -> commitChar(key.label)
             KeyKind.SPACE -> commitSpace()
@@ -1145,11 +1542,19 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 updateMods()
             }
             KeyKind.CTRL -> {
-                if (ctrl && !ctrlLock) ctrlLock = true else { ctrl = !ctrl; ctrlLock = false }
+                when {
+                    ctrl && ctrlRight != key.right -> ctrlRight = key.right
+                    ctrl && !ctrlLock -> ctrlLock = true
+                    else -> { ctrl = !ctrl; ctrlRight = key.right; ctrlLock = false }
+                }
                 updateMods()
             }
             KeyKind.ALT -> {
-                if (alt && !altLock) altLock = true else { alt = !alt; altLock = false }
+                when {
+                    alt && altRight != key.right -> altRight = key.right
+                    alt && !altLock -> altLock = true
+                    else -> { alt = !alt; altRight = key.right; altLock = false }
+                }
                 updateMods()
             }
             KeyKind.ACTION -> {
@@ -1166,6 +1571,27 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun onCustom(cmd: String) {
         when {
+            cmd == "select:toggle" -> {
+                finishComposing()
+                selectionMode = !selectionMode
+                updateStatus()
+                toast(if (selectionMode) s("Seçim açık · oklarla genişlet", "Selection on · extend with arrows")
+                    else s("Seçim kapalı", "Selection off"))
+            }
+            cmd.startsWith("edit:") -> {
+                finishComposing()
+                val action = when (cmd) {
+                    "edit:all" -> android.R.id.selectAll
+                    "edit:copy" -> android.R.id.copy
+                    "edit:cut" -> android.R.id.cut
+                    "edit:paste" -> android.R.id.paste
+                    "edit:undo" -> android.R.id.undo
+                    else -> android.R.id.redo
+                }
+                if (!editAction(action)) toast(s("Editör bu işlemi desteklemiyor", "Editor does not support this action"))
+                if (cmd != "edit:all") selectionMode = false
+                updateStatus()
+            }
             cmd == "tool:next" -> {
                 toolPage = (toolPage + 1) % Layouts.TOOL_PAGES
                 refreshRows()
@@ -1178,6 +1604,9 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             cmd == "dedent" -> dedent()
             cmd == "dup" -> duplicateLine()
             cmd == "comment" -> commentLine()
+            cmd == "line:delete" -> lineAction(delete = true)
+            cmd == "line:select" -> lineAction(delete = false)
+            cmd.startsWith("wrap:") -> cmd.removePrefix("wrap:").singleOrNull()?.let { wrapSelection(it) }
             cmd.startsWith("macro:") -> runMacro(cmd.removePrefix("macro:"))
         }
     }
@@ -1189,29 +1618,47 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     }
 
     override fun onGlide(path: String) {
-        val candidates = engine.glide(path)
+        cancelMacroPlayback()
+        toolSession.cancel()
+        correctionUndo.clear()
+        if (!proseAllowed() || prefs.incognito || recording) return
+        val candidates = engine.glide(path, turkish = turkishInput())
         val best = candidates.firstOrNull() ?: return
         val ic = currentInputConnection ?: return
-        ic.commitText(best + " ", 1)
-        if (canLearn()) engine.learn(best, lastWord)
+        if (!finishComposing()) return
+        val word = applyCase(best, if (shift || caps || automaticCaps()) "A" else "")
+        if (!editorAccepted { ic.commitText(word + " ", 1) }) return
+        if (canLearn()) engine.learn(best, lastWord, turkishInput())
         lastWord = if (passwordField) "" else best
         currentWord = ""
         composing = false
+        resetShift()
         refreshSuggestions()
     }
 
     override fun onCursorMove(direction: Int) {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        if (recording) return
+        correctionUndo.clear()
         if (composing) {
             currentInputConnection?.finishComposingText()
             currentWord = ""
             composing = false
         }
-        sendDownUpKeyEvents(if (direction < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+        val code = if (direction < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        sendKey(code, if (selectionMode) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0)
     }
 
-    override fun onBackspaceWord() = deleteWord()
+    override fun onBackspaceWord() {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        if (recording) return
+        deleteWord(fromSwipe = true)
+    }
 
     override fun onLongPress(key: Key) {
+        cancelMacroPlayback()
         when (key.kind) {
             KeyKind.SHIFT -> { shift = true; caps = true; updateMods() }
             KeyKind.CTRL -> { ctrl = true; ctrlLock = true; updateMods() }
@@ -1466,6 +1913,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 lay.addView(choiceRow(s("İmleç satırı", "Cursor row"), listOf("off" to s("KAPALI", "OFF"), "auto" to s("TERMİNAL", "TERMINAL"), "on" to s("AÇIK", "ON")), prefs.cursorRow) {
                     prefs.cursorRow = it; rebuild()
                 })
+                lay.addView(choiceRow(
+                    s("Tam düzen (sayı + ok kümesi)", "Full layout (digits + arrows)"),
+                    listOf("off" to s("KAPALI", "OFF"), "auto" to s("TERMİNAL", "TERMINAL"), "on" to s("AÇIK", "ON")),
+                    prefs.fullLayout,
+                ) {
+                    prefs.fullLayout = it; rebuild()
+                })
                 body.addView(section(s("DÜZEN", "LAYOUT"), lay))
                 body.addView(spaceView(4f))
 
@@ -1511,6 +1965,11 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 })
                 sys.addView(toggleRow(s("Gizli mod", "Private mode"), prefs.incognito) {
                     prefs.incognito = it
+                    if (it) {
+                        recording = false
+                        macroBuffer.setLength(0)
+                        lastWord = ""
+                    }
                     rebuild()
                 })
                 sys.addView(toggleRow(s("Fiziksel klavye göstergesi", "Hardware key indicators"), prefs.hwMods) {
@@ -1530,8 +1989,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 priv.addView(pillWrap)
                 priv.addView(tv(
                     s(
-                        "Gizli mod: öğrenme, pano ve öneriler kapalı.\nPano ömrü dolan kayıtlar kendiliğinden silinir.",
-                        "Private mode disables learning, clipboard and suggestions.\nExpired clipboard entries delete themselves.",
+                        "Gizli mod: öğrenme, pano ve öneriler kapalı.\nSüresi dolan pano kayıtları sonraki pano erişiminde temizlenir; sabitler korunur.",
+                        "Private mode disables learning, clipboard and suggestions.\nExpired entries are removed on the next clipboard access; pins remain.",
                     ),
                     10.5f, pal.muted, mono = false,
                 ))
@@ -1540,14 +1999,19 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
                 val maint = vl()
                 maint.addView(actionButton(s("Öğrenilen kelimeleri sil", "Clear learned words")) {
+                    confirmMaintenance(s("Öğrenilenleri sil", "Clear learned words")) {
                     engine.clearLearned()
                     toast(s("Öğrenilen kelimeler silindi", "Learned words cleared"))
+                    }
                 })
                 maint.addView(actionButton(s("Panoyu temizle (sabitler kalır)", "Clear clipboard (pins remain)")) {
+                    confirmMaintenance(s("Panoyu temizle", "Clear clipboard")) {
                     clips.clear(true)
                     toast(s("Pano temizlendi", "Clipboard cleared"))
+                    }
                 })
                 maint.addView(actionButton(s("Tüm ayarları sıfırla", "Reset all settings")) {
+                    confirmMaintenance(s("Ayarları sıfırla", "Reset settings")) {
                     prefs.reset()
                     settingsTab = 0
                     shift = false; caps = false; ctrl = false; alt = false
@@ -1555,15 +2019,16 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                     layer = Layouts.LAYER_LETTERS
                     rebuild()
                     toast(s("Ayarlar sıfırlandı", "Settings reset"))
+                    }
                 })
                 body.addView(section(s("BAKIM", "MAINTENANCE"), maint))
                 body.addView(spaceView(4f))
                 val about = tv(
                     s(
                         "HackKeys ${BuildConfig.VERSION_NAME}\nYerel · reklamsız · ağ izni yok\n" +
-                            "Tüm veriler cihazda kalır. Ses tanıma sistem motoruna gidebilir.",
+                            "Ses tanıma yalnız cihaz içi motor varsa çalışır.",
                         "HackKeys ${BuildConfig.VERSION_NAME}\nLocal · no ads · no network permission\n" +
-                            "All data stays on the device. Voice may use the system engine.",
+                            "Voice works only with an on-device engine.",
                     ),
                     11f, pal.muted, mono = true,
                 )
@@ -1577,9 +2042,26 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun clipboardPanel(): View {
         val root = vl()
         root.addView(panelHeader(s("PANO", "CLIPBOARD"), s("TEMİZLE", "CLEAR")) {
-            clips.clear(true)
+            confirmMaintenance(s("Panoyu temizle", "Clear clipboard")) {
+                clips.clear(true)
+                rebuild()
+            }
+        })
+        if (passwordField || prefs.incognito) {
+            root.addView(emptyHint(s("Bu alanda pano geçmişi gizli.", "Clipboard history is hidden in this field.")))
+            return root
+        }
+        val filters = hl()
+        filters.setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+        filters.addView(chip(if (clipQuery.isEmpty()) s("Ara", "Search") else s("Aramayı temizle", "Clear search"), pal, clipQuery.isNotEmpty()) {
+            if (clipQuery.isNotEmpty()) { clipQuery = ""; rebuild() }
+            else openPrompt(Prompt(s("PANO ARA", "FIND CLIP"), "", s("metin ara", "find text"), "clipSearch") { })
+        })
+        filters.addView(chip(s("Sabitlenenler", "Pinned"), pal, clipPinnedOnly) {
+            clipPinnedOnly = !clipPinnedOnly
             rebuild()
         })
+        root.addView(filters)
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
         val list = vl()
@@ -1587,7 +2069,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val all = clips.all()
+        val all = clips.all().filter { (!clipPinnedOnly || clips.isPinned(it)) && PaletteSearch.matches(clipQuery, it) }
         if (!prefs.clipHistory) {
             val hint = tv(
                 s(
@@ -1600,7 +2082,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             list.addView(hint)
         } else if (all.isEmpty()) {
             val hint = tv(
-                s("Pano boş.\nKopyaladığın metinler burada birikir.", "Clipboard is empty.\nCopied text collects here."),
+                if (clipQuery.isNotEmpty() || clipPinnedOnly) s("Eşleşen pano kaydı yok.", "No matching clipboard entries.")
+                else s("Pano boş.\nKopyaladığın metinler burada birikir.", "Clipboard is empty.\nCopied text collects here."),
                 12f, pal.muted, mono = false,
             )
             hint.setPadding(dp(10f), dp(18f), dp(10f), dp(10f))
@@ -1612,7 +2095,9 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 row.background = pressable(pal.surface, 10f, Themes.blend(pal.surface, pal.accent, 0.10f), pal.line)
                 val dots = tv(if (clips.isPinned(text)) "◆" else "·", 12f, if (clips.isPinned(text)) pal.accent else pal.muted, mono = true)
                 dots.gravity = Gravity.CENTER
-                row.addView(dots, LinearLayout.LayoutParams(dp(20f), ViewGroup.LayoutParams.MATCH_PARENT))
+                dots.contentDescription = if (clips.isPinned(text)) s("Sabitlemeyi kaldır", "Unpin") else s("Sabitle", "Pin")
+                dots.setOnClickListener { onFeedback(); clips.togglePin(text); rebuild() }
+                row.addView(dots, LinearLayout.LayoutParams(dp(40f), dp(48f)))
                 val t = tv(text.replace('\n', ' '), 12f, pal.text).apply {
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
@@ -1623,6 +2108,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 del.gravity = Gravity.CENTER
                 del.setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
                 del.contentDescription = s("Kaldır", "Remove")
+                del.minWidth = dp(48f)
+                del.minHeight = dp(48f)
                 del.setOnClickListener {
                     onFeedback()
                     clips.remove(text)
@@ -1739,12 +2226,15 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             tabRow.addView(add, lpx)
 
             addChip(s("SON", "RECENT"), CMD_RECENTS)
+            addChip(s("FAVORİ", "FAVORITES"), CMD_FAVORITES)
             for ((i, cat) in Data.commands.withIndex()) {
                 addChip(if (cat.glyph.isEmpty()) cat.name else "${cat.glyph} ${cat.name}", i)
             }
             addChip(s("ARAÇ", "TOOLS"), CMD_TOOLS)
             addChip(s("ÖZEL", "CUSTOM"), CMD_CUSTOM)
             addChip(s("KISAYOL", "KEYS"), CMD_SHORTCUTS)
+            addChip(s("AÇILIM", "SNIPPETS"), CMD_SNIPPETS)
+            addChip(s("DÜZENLE", "EDIT"), CMD_EDITING)
             tabs.addView(tabRow)
             root.addView(fadeWrap(tabs, dp(36f)))
         }
@@ -1757,32 +2247,44 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         if (searching) {
-            val q = cmdQuery.lowercase()
-            val hits = ArrayList<Pair<String, String>>()
+            val q = cmdQuery
+            val hits = ArrayList<Triple<String, String, (() -> Unit)>>()
             for (cat in Data.commands) {
                 for (cmd in cat.items) {
-                    if (cmd.lowercase().contains(q) || cat.name.lowercase().contains(q)) {
-                        hits.add(cat.name to cmd)
+                    if (PaletteSearch.matches(q, cmd, cat.name)) {
+                        hits.add(Triple(cat.name, cmd) { insertCommand(cmd) })
                     }
                 }
             }
             for (cmd in prefs.customCommands()) {
-                if (cmd.lowercase().contains(q)) hits.add(s("ÖZEL", "CUSTOM") to cmd)
+                if (PaletteSearch.matches(q, cmd)) hits.add(Triple(s("ÖZEL", "CUSTOM"), cmd) { insertCommand(cmd) })
             }
             for (tool in Tools.all) {
                 val label = if (prefs.uiLang == "tr") tool.tr else tool.en
-                if (label.lowercase().contains(q)) hits.add(s("ARAÇ", "TOOLS") to label)
+                if (PaletteSearch.matches(q, tool.tr, tool.en, tool.id)) {
+                    hits.add(Triple(s("ARAÇ", "TOOLS"), label) { runTool(tool) })
+                }
+            }
+            for ((name, body) in macros.items) {
+                if (PaletteSearch.matches(q, name, body)) {
+                    hits.add(Triple(s("MAKRO", "MACRO"), name) { runMacro(name) })
+                }
+            }
+            for ((trigger, body) in snippets.items) {
+                if (PaletteSearch.matches(q, trigger, body)) {
+                    hits.add(Triple(s("AÇILIM", "SNIPPET"), "$trigger · $body") { insertSnippet(body) })
+                }
             }
             if (hits.isEmpty()) {
                 list.addView(emptyHint(s("Eşleşme yok.", "No match.")))
             } else {
-                for ((cat, cmd) in hits.take(60)) {
+                for ((cat, cmd, action) in hits.take(60)) {
                     val row = vl()
                     row.addView(tv(cat.uppercase(), 8.5f, pal.accent, mono = true, bold = true).apply {
                         letterSpacing = 0.12f
                         setPadding(dp(10f), dp(6f), 0, 0)
                     })
-                    row.addView(commandRow(cmd) { insertCommand(cmd) })
+                    row.addView(commandRow(cmd) { action() })
                     list.addView(row)
                 }
             }
@@ -1790,12 +2292,52 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         }
 
         when (cmdTab) {
+            CMD_EDITING -> {
+                val actions = listOf(
+                    s("Satırı seç", "Select line") to "line:select",
+                    s("Satırı sil", "Delete line") to "line:delete",
+                    s("Seçimi veya satırı çoğalt", "Duplicate selection or line") to "dup",
+                    s("Yorumu aç/kapat", "Toggle comment") to "comment",
+                    s("Girintiyi artır", "Indent") to "indent",
+                    s("Girintiyi azalt", "Dedent") to "dedent",
+                    s("Yuvarlak paranteze al", "Wrap in parentheses") to "wrap:(",
+                    s("Köşeli paranteze al", "Wrap in brackets") to "wrap:[",
+                    s("Süslü paranteze al", "Wrap in braces") to "wrap:{",
+                    s("Çift tırnağa al", "Wrap in double quotes") to "wrap:\"",
+                    s("Tek tırnağa al", "Wrap in single quotes") to "wrap:'",
+                    s("Ters tırnağa al", "Wrap in backticks") to "wrap:`",
+                )
+                list.addView(footer(s("Satır işlemleri terminal ve parola alanlarında kapalıdır.",
+                    "Line actions are disabled in terminal and password fields.")))
+                for ((label, action) in actions) list.addView(commandRow(label) {
+                    correctionUndo.clear()
+                    onCustom(action)
+                    showPanel(0)
+                })
+            }
+            CMD_SNIPPETS -> {
+                if (snippets.items.isEmpty()) list.addView(emptyHint(s(
+                    "Uygulamada Ayarlar → Kısayollar bölümünden açılım ekle.",
+                    "Add snippets in the app under Settings → Snippets.",
+                )))
+                for ((trigger, body) in snippets.items) {
+                    list.addView(commandRow("$trigger · $body") { insertSnippet(body) })
+                }
+            }
+            CMD_FAVORITES -> {
+                val favorites = prefs.favoriteCommands()
+                if (favorites.isEmpty()) list.addView(emptyHint(s(
+                    "Komuta uzun basarak favorilere ekle.\nBurada uzun basarak kaldır.",
+                    "Long-press a command to save it here.\nLong-press here to remove it.",
+                )))
+                for (cmd in favorites) list.addView(favoriteCommandRow(cmd))
+            }
             CMD_RECENTS -> {
                 val recents = prefs.recents()
                 if (recents.isEmpty()) {
                     list.addView(emptyHint(s("Henüz komut kullanmadın.", "No commands used yet.")))
                 }
-                for (cmd in recents) list.addView(commandRow(cmd) { insertCommand(cmd) })
+                for (cmd in recents) list.addView(favoriteCommandRow(cmd))
             }
             CMD_TOOLS -> {
                 list.addView(footer(s("Seçim varsa onu, yoksa panoyu kullanır.", "Uses the selection, or the clipboard.")))
@@ -1825,7 +2367,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
             else -> {
                 val cat = Data.commands[cmdTab.coerceIn(0, Data.commands.lastIndex)]
-                for (cmd in cat.items) list.addView(commandRow(cmd) { insertCommand(cmd) })
+                for (cmd in cat.items) list.addView(favoriteCommandRow(cmd))
             }
         }
         return root
@@ -1835,6 +2377,14 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         setPadding(dp(10f), dp(18f), dp(10f), dp(10f))
     }
 
+    private fun favoriteCommandRow(cmd: String): View = commandRow(cmd, {
+        if (prefs.toggleFavorite(cmd)) {
+            toast(if (cmd in prefs.favoriteCommands()) s("Favorilere eklendi", "Added to favorites")
+                else s("Favorilerden kaldırıldı", "Removed from favorites"))
+            rebuild()
+        } else toast(s("Favori sınırına ulaşıldı", "Favorite limit reached"))
+    }) { insertCommand(cmd) }
+
     private fun footer(text: String): View = tv(text, 9.5f, Themes.alpha(pal.muted, 220), mono = true).apply {
         setPadding(dp(10f), dp(2f), dp(4f), dp(6f))
     }
@@ -1842,15 +2392,57 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private fun clipboardText(): String =
         runCatching { cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() }.getOrNull().orEmpty()
 
+    private fun editorSnapshot(ic: InputConnection): dev.hackkeys.core.EditorSnapshot =
+        dev.hackkeys.core.EditorSnapshot(
+            runCatching { ic.getSelectedText(0)?.toString() }.getOrNull(),
+            runCatching { ic.getTextBeforeCursor(64, 0)?.toString() }.getOrNull(),
+            runCatching { ic.getTextAfterCursor(64, 0)?.toString() }.getOrNull(),
+        )
+
     private fun runTool(tool: Tools.Tool) {
+        cancelMacroPlayback()
+        stopVoice()
+        if (recording) return
+        if (passwordField) {
+            toast(s("Parola alanında araçlar kapalı", "Tools are disabled in password fields"))
+            return
+        }
+        if (toolRunning) {
+            toast(s("Dönüştürme sürüyor", "Conversion is already running"))
+            return
+        }
         val ic = currentInputConnection ?: return
-        val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
-        val src = if (!selected.isNullOrEmpty()) selected else clipboardText()
-        val out = Tools.run(tool.id, src)
-        if (selected.isNullOrEmpty()) commitTextDirect(out) else ic.commitText(out, 1)
-        lastWord = ""
-        refreshSuggestions()
-        showPanel(0)
+        val snapshot = editorSnapshot(ic)
+        if (!snapshot.hasContext) {
+            toast(s("Editör güvenli dönüşüm için bağlam sağlamıyor", "Editor does not provide context for a safe conversion"))
+            return
+        }
+        val selected = snapshot.selected
+        val src = if (!tool.requiresInput) "" else if (!selected.isNullOrEmpty()) selected else clipboardText()
+        val token = toolSession.start()
+        val locale = trLocale()
+        toolRunning = true
+        toolWorker.execute {
+            val result = Tools.execute(tool.id, src, locale)
+            handler.post {
+                toolRunning = false
+                if (!toolSession.finish(token) || currentInputConnection !== ic || passwordField) return@post
+                if (!snapshot.matches(editorSnapshot(ic))) {
+                    toast(s("Metin değişti; dönüşüm uygulanmadı", "Text changed; conversion was not applied"))
+                    return@post
+                }
+                if (result.isFailure) {
+                    toast(s("Dönüştürme başarısız; metin değiştirilmedi.", "Conversion failed; text was not changed."))
+                } else {
+                    val out = result.getOrThrow()
+                    finishComposing()
+                    if (!editorAccepted { ic.commitText(out, 1) }) return@post
+                    lastWord = ""
+                    refreshSuggestions()
+                    showPanel(0)
+                }
+            }
+        }
     }
 
     private fun macrosPanel(): View {
@@ -1891,7 +2483,28 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(dp(10f), dp(2f), dp(10f), dp(8f))
             }
-            row.addView(head)
+            val pinned = prefs.isPinnedMacro(name)
+            val star = tv(if (pinned) "★" else "☆", 16f, if (pinned) pal.accent else pal.muted, mono = true)
+            star.gravity = Gravity.CENTER
+            star.contentDescription = s(
+                if (pinned) "$name sabitini kaldır" else "$name tuşunu klavyeye sabitle",
+                if (pinned) "Unpin $name" else "Pin $name to the keyboard",
+            )
+            star.background = pressable(0x00000000, 8f, Themes.alpha(pal.accent, 24))
+            star.setOnClickListener {
+                onFeedback()
+                if (!prefs.togglePinnedMacro(name)) {
+                    toast(s(
+                        "Tuş sayfası dolu (en fazla 6) veya değişiklik yok",
+                        "Key page is full (max 6) or nothing changed",
+                    ))
+                }
+                rebuild()
+            }
+            val headRow = hl()
+            headRow.addView(head, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            headRow.addView(star, LinearLayout.LayoutParams(dp(38f), dp(32f)))
+            row.addView(headRow)
             row.addView(sub)
             row.background = pressable(pal.surface, 8f, Themes.blend(pal.surface, pal.accent, 0.12f), pal.line)
             row.setOnClickListener {
@@ -1900,16 +2513,19 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
             row.setOnLongClickListener {
                 onFeedback()
+                confirmMaintenance(s("Makroyu sil: $name", "Delete macro: $name")) {
+                if (prefs.isPinnedMacro(name)) prefs.togglePinnedMacro(name)
                 macros.remove(name)
                 toast(s("Makro silindi", "Macro deleted"))
                 rebuild()
+                }
                 true
             }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             lp.setMargins(0, dp(2f), 0, dp(2f))
             list.addView(row, lp)
         }
-        list.addView(footer(s("Dokun: çalıştır · Uzun bas: sil", "Tap: run · Long-press: delete")))
+        list.addView(footer(s("Dokun: çalıştır · Uzun bas: sil · ☆: klavyeye tuş olarak sabitle", "Tap: run · Long-press: delete · ☆: pin as a keyboard key")))
         return root
     }
 
@@ -2050,6 +2666,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun actionButton(text: String, onClick: () -> Unit): View {
         val b = tv(text, 12f, pal.text)
+        b.buttonRole(text)
         b.setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
         b.background = pressable(pal.raised, 8f, Themes.blend(pal.raised, pal.accent, 0.14f), pal.line)
         b.setOnClickListener { onFeedback(); onClick() }
@@ -2068,32 +2685,42 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         handler.postDelayed({ ignoreClip = false }, 500)
     }
 
-    private fun commitTextDirect(text: String) {
-        val ic = currentInputConnection ?: return
-        if (composing) {
-            ic.finishComposingText()
-            composing = false
-            currentWord = ""
-        }
-        ic.commitText(text, 1)
+    private fun insertSnippet(body: String) {
+        if (passwordField) { toast(s("Parola alanında kapalı", "Unavailable in password fields")); return }
+        selectionMode = false
+        commitTextDirect(body)
+        showPanel(0)
+    }
+
+    private fun commitTextDirect(text: String): Boolean {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        if (recording) { toast(s("Kayıt sırasında yalnız tuşlar kullanılabilir", "Only keys are available while recording")); return false }
+        selectionMode = false
+        correctionUndo.clear()
+        val ic = currentInputConnection ?: return false
+        if (!finishComposing()) return false
+        if (!editorAccepted { ic.commitText(text, 1) }) return false
         refreshSuggestions()
+        return true
     }
 
     private fun insertCommand(cmd: String) {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        if (recording) return
+        correctionUndo.clear()
         val ic = currentInputConnection ?: return
-        val marker = cmd.indexOf('¦')
-        val clean = cmd.replace("¦", "")
-        if (composing) {
-            ic.finishComposingText()
-            composing = false
-            currentWord = ""
+        val insertion = CommandTemplate.parse(cmd)
+        if (!finishComposing()) return
+        ic.beginBatchEdit()
+        try {
+            if (!editorAccepted { ic.commitText(insertion.text, 1) }) return
+            repeat(insertion.moveLeft) { sendKey(KeyEvent.KEYCODE_DPAD_LEFT) }
+        } finally {
+            ic.endBatchEdit()
         }
-        ic.commitText(clean, 1)
-        if (marker >= 0) {
-            val left = clean.length - marker
-            repeat(left.coerceAtMost(80)) { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)) }
-        }
-        prefs.addRecent(cmd)
+        if (canLearn()) prefs.addRecent(cmd)
         lastWord = ""
         showPanel(0)
     }
@@ -2144,19 +2771,28 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             KeyKind.CHAR -> {
                 var c = key.label
                 if (shift || caps) c = applyShift(c)
-                p.buffer += c
+                if (p.buffer.length + c.length <= promptLimit(p)) p.buffer += c
                 resetShift()
                 onPromptChanged(p)
             }
             KeyKind.SPACE -> {
-                p.buffer += " "
+                if (p.buffer.length < promptLimit(p)) p.buffer += " "
                 onPromptChanged(p)
             }
             KeyKind.BACKSPACE -> {
-                if (p.buffer.isNotEmpty()) p.buffer = p.buffer.dropLast(1)
+                if (p.buffer.isNotEmpty()) p.buffer = p.buffer.substring(0, p.buffer.offsetByCodePoints(p.buffer.length, -1))
                 onPromptChanged(p)
             }
             KeyKind.ENTER -> confirmPrompt(p)
+            KeyKind.SHIFT -> {
+                when {
+                    caps -> { caps = false; shift = false }
+                    shift -> caps = true
+                    else -> shift = true
+                }
+                updateMods()
+            }
+            KeyKind.LAYER -> pickLayer()
             KeyKind.ACTION -> if (key.code == KeyEvent.KEYCODE_ESCAPE) cancelPrompt()
             KeyKind.CUSTOM -> if (key.cmd == "tool:next") {
                 toolPage = (toolPage + 1) % Layouts.TOOL_PAGES
@@ -2166,22 +2802,36 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         }
     }
 
+    private fun promptLimit(p: Prompt): Int = when (p.mode) {
+        "search", "clipSearch", "macro" -> 128
+        else -> 8000
+    }
+
     private fun onPromptChanged(p: Prompt) {
         if (p.mode == "search") {
             cmdQuery = p.buffer
         }
+        if (p.mode == "clipSearch") clipQuery = p.buffer
         rebuild()
     }
 
     private fun confirmPrompt(p: Prompt) {
         when (p.mode) {
-            "search" -> {
+            "search", "clipSearch" -> {
                 prompt = null
                 rebuild()
             }
             "macro" -> {
                 val name = p.buffer.trim().ifEmpty { macros.suggestName(macroBuffer.toString()) }
+                if (name in macros.items) {
+                    toast(s("Bu ad zaten var; farklı bir ad yaz", "Name already exists; choose another name"))
+                    return
+                }
                 val saved = macros.save(name, macroBuffer.toString())
+                if (!saved) {
+                    toast(s("Kaydedilemedi; kayıt korunuyor", "Not saved; recording retained"))
+                    return
+                }
                 prompt = null
                 macroBuffer.setLength(0)
                 toast(if (saved) s("Makro kaydedildi: $name", "Macro saved: $name") else s("Kaydedilemedi", "Not saved"))
@@ -2190,7 +2840,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             "custom" -> {
                 val cmd = p.buffer.trim()
                 if (cmd.isNotEmpty()) {
-                    prefs.addCustomCommand(cmd)
+                    if (!prefs.addCustomCommand(cmd)) {
+                        toast(s("Komut eklenemedi; sınırı kontrol et", "Could not add command; check the limit"))
+                        return
+                    }
                     cmdTab = CMD_CUSTOM
                     toast(s("Komut eklendi", "Command added"))
                 }
@@ -2199,13 +2852,23 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
             else -> {
                 prompt = null
+                p.onOk(p.buffer)
                 rebuild()
             }
         }
     }
 
+    private fun confirmMaintenance(title: String, action: () -> Unit) {
+        val word = s("SİL", "DELETE")
+        openPrompt(Prompt(title, "", s("Onay için $word yaz", "Type $word to confirm"), "confirm") { value ->
+            if (value.trim() == word) action()
+            else toast(s("Onay eşleşmedi; işlem yapılmadı", "Confirmation did not match; nothing changed"))
+        })
+    }
+
     private fun cancelPrompt() {
         val wasSearch = prompt?.mode == "search"
+        if (prompt?.mode == "clipSearch") clipQuery = ""
         prompt = null
         if (wasSearch) cmdQuery = ""
         rebuild()
@@ -2214,11 +2877,16 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     // ------------------------------------------------------------------ macros
 
     private fun startRecording() {
+        if (!InputRules.canRecord(passwordField, prefs.incognito, ei?.imeOptions ?: 0)) {
+            toast(s("Bu alanda makro kaydı kapalı", "Macro recording is disabled in this field"))
+            return
+        }
+        if (!finishComposing()) return
         recording = true
         macroBuffer.setLength(0)
         onFeedback()
         showPanel(0)
-        toast(s("Kayıt başladı · durmak için ● REC", "Recording · tap ● REC to stop"))
+        toast(s("Ham tuş kaydı · öneri, eşleme ve jestler kapalı · ● REC ile durdur", "Raw key recording · suggestions, pairing and gestures off · tap ● REC to stop"))
     }
 
     private fun stopRecording() {
@@ -2235,31 +2903,62 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     /** Records the key that is about to be executed, in macro token form. */
     private fun recordKey(key: Key) {
+        if (!InputRules.canRecord(passwordField, prefs.incognito, ei?.imeOptions ?: 0)) {
+            recording = false
+            macroBuffer.setLength(0)
+            updateStatus()
+            return
+        }
+        if (macroBuffer.length >= 7900) {
+            stopRecording()
+            return
+        }
+        fun appendKey(name: String, forceCtrl: Boolean = false) {
+            val mods = buildList {
+                if (ctrl || forceCtrl) add("CTRL")
+                if (alt) add("ALT")
+                if (shift || caps) add("SHIFT")
+                add(name)
+            }
+            macroBuffer.append("{${mods.joinToString("+")}}")
+        }
         when (key.kind) {
             KeyKind.CHAR -> {
                 if (ctrl || alt) {
-                    val mod = if (ctrl && alt) "CTRL+ALT" else if (ctrl) "CTRL" else "ALT"
-                    macroBuffer.append("{$mod+${key.label.uppercase()}}")
+                    appendKey(key.label.uppercase(Locale.ROOT))
                 } else {
-                    macroBuffer.append(if (shift || caps) applyShift(key.label) else key.label)
+                    val text = if (shift || caps) applyShift(key.label) else key.label
+                    for (c in text) macroBuffer.append(when (c) {
+                        '{' -> "{LBRACE}"
+                        '}' -> "{RBRACE}"
+                        else -> c.toString()
+                    })
                 }
             }
             KeyKind.SPACE -> macroBuffer.append(' ')
-            KeyKind.ENTER -> macroBuffer.append("{ENTER}")
-            KeyKind.BACKSPACE -> macroBuffer.append("{BACKSPACE}")
-            KeyKind.ACTION -> when (key.code) {
-                KeyEvent.KEYCODE_TAB -> macroBuffer.append("{TAB}")
-                KeyEvent.KEYCODE_ESCAPE -> macroBuffer.append("{ESC}")
-                KeyEvent.KEYCODE_FORWARD_DEL -> macroBuffer.append("{DEL}")
-                KeyEvent.KEYCODE_DPAD_LEFT -> macroBuffer.append("{LEFT}")
-                KeyEvent.KEYCODE_DPAD_RIGHT -> macroBuffer.append("{RIGHT}")
-                KeyEvent.KEYCODE_DPAD_UP -> macroBuffer.append("{UP}")
-                KeyEvent.KEYCODE_DPAD_DOWN -> macroBuffer.append("{DOWN}")
-                KeyEvent.KEYCODE_MOVE_HOME -> macroBuffer.append("{HOME}")
-                KeyEvent.KEYCODE_MOVE_END -> macroBuffer.append("{END}")
-                else -> if (key.metaCtrl && key.code >= KeyEvent.KEYCODE_A && key.code <= KeyEvent.KEYCODE_Z) {
-                    macroBuffer.append("{CTRL+${('A' + (key.code - KeyEvent.KEYCODE_A))}}")
+            KeyKind.ENTER -> appendKey("ENTER")
+            KeyKind.BACKSPACE -> appendKey("BACKSPACE")
+            KeyKind.ACTION -> {
+                val name = when (key.code) {
+                    KeyEvent.KEYCODE_TAB -> "TAB"
+                    KeyEvent.KEYCODE_ESCAPE -> "ESC"
+                    KeyEvent.KEYCODE_DEL -> "BACKSPACE"
+                    KeyEvent.KEYCODE_FORWARD_DEL -> "DEL"
+                    KeyEvent.KEYCODE_DPAD_LEFT -> "LEFT"
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> "RIGHT"
+                    KeyEvent.KEYCODE_DPAD_UP -> "UP"
+                    KeyEvent.KEYCODE_DPAD_DOWN -> "DOWN"
+                    KeyEvent.KEYCODE_MOVE_HOME -> "HOME"
+                    KeyEvent.KEYCODE_MOVE_END -> "END"
+                    KeyEvent.KEYCODE_PAGE_UP -> "PGUP"
+                    KeyEvent.KEYCODE_PAGE_DOWN -> "PGDN"
+                    KeyEvent.KEYCODE_INSERT -> "INS"
+                    in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> "F${key.code - KeyEvent.KEYCODE_F1 + 1}"
+                    in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> if (key.metaCtrl)
+                        ('A' + key.code - KeyEvent.KEYCODE_A).toString() else null
+                    else -> null
                 }
+                if (name != null) appendKey(name, key.metaCtrl)
             }
             else -> Unit
         }
@@ -2279,62 +2978,51 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         "END" -> KeyEvent.KEYCODE_MOVE_END
         "PGUP" -> KeyEvent.KEYCODE_PAGE_UP
         "PGDN" -> KeyEvent.KEYCODE_PAGE_DOWN
-        else -> null
+        "INS" -> KeyEvent.KEYCODE_INSERT
+        else -> token.removePrefix("F").toIntOrNull()?.takeIf { token.startsWith("F") && it in 1..12 }
+            ?.let { KeyEvent.KEYCODE_F1 + it - 1 }
+    }
+
+    private fun shortcutKeyCode(character: Char): Int = when (character) {
+        in 'A'..'Z' -> KeyEvent.KEYCODE_A + (character - 'A')
+        in '0'..'9' -> KeyEvent.KEYCODE_0 + (character - '0')
+        '/' -> KeyEvent.KEYCODE_SLASH
+        '\\' -> KeyEvent.KEYCODE_BACKSLASH
+        '.' -> KeyEvent.KEYCODE_PERIOD
+        ',' -> KeyEvent.KEYCODE_COMMA
+        ';' -> KeyEvent.KEYCODE_SEMICOLON
+        '\'' -> KeyEvent.KEYCODE_APOSTROPHE
+        '-' -> KeyEvent.KEYCODE_MINUS
+        '=' -> KeyEvent.KEYCODE_EQUALS
+        '[' -> KeyEvent.KEYCODE_LEFT_BRACKET
+        ']' -> KeyEvent.KEYCODE_RIGHT_BRACKET
+        '`' -> KeyEvent.KEYCODE_GRAVE
+        else -> KeyEvent.KEYCODE_UNKNOWN
     }
 
     private fun runMacro(name: String) {
+        toolSession.cancel()
+        stopVoice()
+        if (recording) return
         val body = macros.items[name] ?: return
         val ic = currentInputConnection ?: return
-        finishComposing()
-        val text = StringBuilder()
-        fun flush() {
-            if (text.isNotEmpty()) {
-                ic.commitText(text.toString(), 1)
-                text.setLength(0)
-            }
+        if (passwordField) {
+            toast(s("Parola alanında makrolar kapalı", "Macros are disabled in password fields"))
+            return
         }
-        var i = 0
-        while (i < body.length) {
-            val c = body[i]
-            if (c == '{') {
-                val end = body.indexOf('}', i)
-                if (end > i) {
-                    val token = body.substring(i + 1, end).uppercase()
-                    val code = tokenKeyCode(token)
-                    when {
-                        code != null -> {
-                            flush()
-                            sendKey(code)
-                        }
-                        token.startsWith("CTRL+") || token.startsWith("ALT+") || token.startsWith("CTRL+ALT+") -> {
-                            flush()
-                            val mods = token.substringBeforeLast('+')
-                            val ch = token.substringAfterLast('+').firstOrNull() ?: ' '
-                            var meta = 0
-                            if (mods.contains("CTRL")) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-                            if (mods.contains("ALT")) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
-                            val map = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
-                            val ev = map.getEvents(charArrayOf(ch.lowercaseChar())).orEmpty()
-                            for (e in ev) {
-                                val t = SystemClock.uptimeMillis()
-                                ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, e.keyCode, 0, meta or e.metaState))
-                                ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, e.keyCode, 0, meta or e.metaState))
-                            }
-                        }
-                        token == "SPACE" -> text.append(' ')
-                        else -> text.append('{').append(body.substring(i + 1, end)).append('}')
-                    }
-                    i = end + 1
-                    continue
-                }
-            }
-            text.append(c)
-            i++
-        }
-        flush()
+        if (!finishComposing()) return
         lastWord = ""
-        refreshSuggestions()
         showPanel(0)
+        macroConnection = ic
+        macroExpected = editorSnapshot(ic)
+        macroPlayback.start(MacroProgram.parse(body))
+        updateStatus()
+    }
+
+    private fun cancelMacroPlayback() {
+        macroPlayback.cancel()
+        macroConnection = null
+        macroExpected = null
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -2345,6 +3033,17 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun startVoice() {
+        cancelMacroPlayback()
+        toolSession.cancel()
+        if (recording) return
+        if (passwordField || prefs.incognito || currentInputConnection == null) {
+            setVoice(s("Bu alanda ses tanıma kapalı", "Voice is disabled in this field"))
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            setVoice(s("Cihaz içi ses tanıma kullanılamıyor; ağ motoru açılmadı", "On-device recognition unavailable; network engine not used"))
+            return
+        }
         if (!micGranted()) {
             voiceStatus?.text = if (prefs.uiLang == "tr") "Mikrofon izni yok" else "No microphone permission"
             voiceStatus?.setTextColor(pal.accent)
@@ -2361,15 +3060,32 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             voiceStatus?.text = if (prefs.uiLang == "tr") "Ses tanıma motoru yok" else "No speech engine"
             return
         }
-        if (speech == null) speech = SpeechRecognizer.createSpeechRecognizer(this)
+        val token = voiceSession.start()
+        val voiceConnection = currentInputConnection ?: return
+        val voiceContext = editorSnapshot(voiceConnection)
+        if (speech == null) {
+            speech = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(this) }.getOrNull()
+            if (speech == null) {
+                voiceSession.cancel()
+                setVoice(s("Ses tanıma başlatılamadı", "Could not start speech recognition"))
+                return
+            }
+        }
         speech?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = setVoice(s("Dinliyorum…", "Listening…"))
-            override fun onBeginningOfSpeech() = setVoice(s("Dinliyorum…", "Listening…"))
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (voiceSession.accepts(token)) setVoice(s("Dinliyorum…", "Listening…"))
+            }
+            override fun onBeginningOfSpeech() {
+                if (voiceSession.accepts(token)) setVoice(s("Dinliyorum…", "Listening…"))
+            }
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = setVoice(s("İşleniyor…", "Processing…"))
+            override fun onEndOfSpeech() {
+                if (voiceSession.accepts(token)) setVoice(s("İşleniyor…", "Processing…"))
+            }
 
             override fun onError(error: Int) {
+                if (!voiceSession.finish(token)) return
                 listening = false
                 voiceWave?.active = false
                 setVoice(voiceError(error))
@@ -2377,11 +3093,13 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
 
             override fun onResults(results: Bundle?) {
+                if (!voiceSession.finish(token)) return
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val best = list?.firstOrNull()
                 if (!best.isNullOrBlank()) {
-                    commitTextDirect("$best ")
-                    setVoice(s("Yazıldı", "Inserted"))
+                    val accepted = currentInputConnection === voiceConnection && !passwordField && !prefs.incognito &&
+                        voiceContext.matches(editorSnapshot(voiceConnection)) && commitTextDirect("$best ")
+                    setVoice(if (accepted) s("Yazıldı", "Inserted") else s("Metin değişti veya editör reddetti; yazılmadı", "Text changed or editor rejected; not inserted"))
                 } else {
                     setVoice(s("Sonuç yok", "No result"))
                 }
@@ -2391,6 +3109,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (!voiceSession.accepts(token)) return
                 val text = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -2409,16 +3128,22 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
-        runCatching { speech?.startListening(intent) }
         listening = true
+        val started = runCatching { speech?.startListening(intent) }.isSuccess
+        if (!started) {
+            stopVoice()
+            setVoice(s("Ses tanıma başlatılamadı", "Could not start speech recognition"))
+            return
+        }
         voiceWave?.active = true
         setVoice(s("Dinliyorum…", "Listening…"))
         updateVoiceButton()
     }
 
     private fun stopVoice() {
+        voiceSession.cancel()
         listening = false
-        runCatching { speech?.stopListening() }
+        runCatching { speech?.cancel() }
         runCatching { speech?.destroy() }
         speech = null
         voiceWave?.active = false

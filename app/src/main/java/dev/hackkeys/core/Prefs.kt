@@ -107,6 +107,14 @@ class Prefs(ctx: Context) {
         get() = p.getString("cursor_row", "off") ?: "off"
         set(v) = edit { putString("cursor_row", v) }
 
+    /**
+     * Full keyboard: the number row and a dedicated arrow cluster are always on.
+     * "auto" enables it in terminals, where both are needed constantly.
+     */
+    var fullLayout: String
+        get() = p.getString("full_layout", "auto") ?: "auto"
+        set(v) = edit { putString("full_layout", v) }
+
     var suggestions: Boolean
         get() = p.getBoolean("suggest", true)
         set(v) = edit { putBoolean("suggest", v) }
@@ -178,32 +186,66 @@ class Prefs(ctx: Context) {
 
     /** Most recently inserted commands, newest first. */
     fun recents(): List<String> =
-        (p.getString("cmd_recents", "") ?: "").split('\u0001').filter { it.isNotBlank() }
+        CommandList.decode(p.getString("cmd_recents", "").orEmpty())
 
     fun addRecent(cmd: String) {
-        if (cmd.isBlank()) return
-        val list = ArrayList(recents())
-        list.remove(cmd)
-        list.add(0, cmd)
-        while (list.size > 12) list.removeAt(list.lastIndex)
+        if (incognito || !CommandList.valid(cmd)) return
+        val list = CommandList.add(recents(), cmd, 12, true)
         edit { putString("cmd_recents", list.joinToString("\u0001")) }
     }
 
     fun customCommands(): List<String> =
-        (p.getString("cmd_custom", "") ?: "").split('\u0001').filter { it.isNotBlank() }
+        CommandList.decode(p.getString("cmd_custom", "").orEmpty())
 
-    fun addCustomCommand(cmd: String) {
+    fun addCustomCommand(cmd: String): Boolean {
         val t = cmd.trim()
-        if (t.isEmpty()) return
+        if (!CommandList.valid(t)) return false
         val list = ArrayList(customCommands())
-        if (t in list) return
+        if (t in list) return true
+        if (list.size >= 500) return false
         list.add(t)
         edit { putString("cmd_custom", list.joinToString("\u0001")) }
+        return true
     }
 
     fun removeCustomCommand(cmd: String) {
         val list = ArrayList(customCommands())
         if (list.remove(cmd)) edit { putString("cmd_custom", list.joinToString("\u0001")) }
+    }
+
+    fun favoriteCommands(): List<String> = CommandList.decode(p.getString("cmd_favorites", "").orEmpty())
+
+    /** Macros pinned to the keyboard's own tool-row page, in tap order. */
+    fun pinnedMacros(): List<String> = PinnedKeys.decode(p.getString("pinned_macros", "").orEmpty())
+
+    fun isPinnedMacro(name: String): Boolean = name in pinnedMacros()
+
+    /** Keeps keyboard pins pointing at the macro after a rename. */
+    fun renamePinnedMacro(from: String, to: String) {
+        val current = pinnedMacros()
+        if (from !in current) return
+        val next = PinnedKeys.decode(PinnedKeys.encode(current.map { if (it == from) to else it }))
+        edit { putString("pinned_macros", PinnedKeys.encode(next)) }
+    }
+
+    /** Adds or removes a pin. Returns false when the list is full or unchanged. */
+    fun togglePinnedMacro(name: String): Boolean {
+        val current = pinnedMacros()
+        val next = PinnedKeys.toggle(current, name)
+        if (next == current) return false
+        edit { putString("pinned_macros", PinnedKeys.encode(next)) }
+        return true
+    }
+
+    fun toggleFavorite(cmd: String): Boolean {
+        if (!CommandList.valid(cmd)) return false
+        val list = favoriteCommands().toMutableList()
+        if (!list.remove(cmd)) {
+            if (list.size >= 100) return false
+            list.add(0, cmd)
+        }
+        edit { putString("cmd_favorites", list.joinToString("\u0001")) }
+        return true
     }
 
     /** Raw preference map with original types, for the JSON backup. */
@@ -215,8 +257,9 @@ class Prefs(ctx: Context) {
 
     /** Replaces every stored preference with [values]; types come from the JSON tags. */
     fun restore(values: Map<String, Any>) {
+        val validated = PreferenceRules.validate(values)
         val e = p.edit().clear()
-        for ((k, v) in values) when (v) {
+        for ((k, v) in validated) when (v) {
             is Boolean -> e.putBoolean(k, v)
             is Int -> e.putInt(k, v)
             is Long -> e.putLong(k, v)

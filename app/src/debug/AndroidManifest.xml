@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug-only: the real-terminal device test needs to see Termux. The
+         release manifest keeps no visibility into unrelated packages. -->
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
+
+    <application>
+        <activity
+            android:name=".DeviceTestActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

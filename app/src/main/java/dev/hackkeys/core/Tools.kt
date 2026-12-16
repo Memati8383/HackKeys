@@ -1,6 +1,5 @@
 package dev.hackkeys.core
 
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -10,6 +9,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.Base64
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 
 /**
  * Offline text utilities: nothing is sent anywhere, every result is computed on the
@@ -17,7 +19,9 @@ import java.util.UUID
  */
 object Tools {
 
-    data class Tool(val id: String, val tr: String, val en: String)
+    data class Tool(val id: String, val tr: String, val en: String) {
+        val requiresInput: Boolean get() = id !in setOf("uuid", "epoch", "iso")
+    }
 
     val all: List<Tool> = listOf(
         Tool("b64e", "Base64 kodla", "Base64 encode"),
@@ -31,18 +35,49 @@ object Tools {
         Tool("iso", "ISO tarih", "ISO date"),
         Tool("json", "JSON biçimle", "Format JSON"),
         Tool("jwt", "JWT çöz", "Decode JWT"),
+        Tool("upper", "BÜYÜK HARF", "UPPERCASE"),
+        Tool("lower", "küçük harf", "lowercase"),
+        Tool("snake", "snake_case dönüştür", "Convert to snake_case"),
+        Tool("camel", "camelCase dönüştür", "Convert to camelCase"),
+        Tool("kebab", "kebab-case dönüştür", "Convert to kebab-case"),
+        Tool("trimlines", "Satır boşluklarını temizle", "Trim lines"),
+        Tool("unique", "Yinelenen satırları kaldır", "Remove duplicate lines"),
+        Tool("sortlines", "Satırları sırala (A–Z)", "Sort lines (A–Z)"),
+        Tool("sortlinesdesc", "Satırları sırala (Z–A)", "Sort lines (Z–A)"),
+        Tool("shellquote", "Shell için güvenli tırnakla", "Quote for shell"),
+        Tool("jsonquote", "JSON metni kaçışla", "Escape JSON string"),
+        Tool("unescape", "Metin kaçışlarını çöz", "Unescape text"),
+        Tool("stats", "Metin istatistikleri", "Text statistics"),
+        Tool("calculate", "Hesap makinesi (+ − * / %)", "Calculator (+ − * / %)"),
+        Tool("hexencode", "UTF-8 → Hex", "UTF-8 → Hex"),
+        Tool("hexdecode", "Hex → UTF-8", "Hex → UTF-8"),
+        Tool("dec2hex", "Onluk → Onaltılık", "Decimal → Hexadecimal"),
+        Tool("hex2dec", "Onaltılık → Onluk", "Hexadecimal → Decimal"),
+        Tool("dec2bin", "Onluk → İkilik", "Decimal → Binary"),
+        Tool("bin2dec", "İkilik → Onluk", "Binary → Decimal"),
+        Tool("epoch2iso", "Unix saniye → ISO tarih", "Unix seconds → ISO date"),
+        Tool("iso2epoch", "ISO tarih → Unix saniye", "ISO date → Unix seconds"),
     )
 
     /**
      * @param src text to operate on (the selection, or the clipboard when nothing
      *            is selected). Generators ignore it.
      */
-    fun run(id: String, src: String): String {
+    fun run(id: String, src: String, locale: Locale = Locale.ROOT): String {
+        return execute(id, src, locale).getOrElse { e ->
+            "! ${e.javaClass.simpleName}: ${e.message ?: ""}"
+        }
+    }
+
+    fun execute(id: String, src: String, locale: Locale = Locale.ROOT): Result<String> = runCatching {
         val text = src
-        return try {
-            when (id) {
-                "b64e" -> Base64.encodeToString(text.toByteArray(), Base64.NO_WRAP)
-                "b64d" -> String(Base64.decode(text.trim(), Base64.DEFAULT))
+        require(text.length <= 100_000) { "Input exceeds 100000 characters" }
+        when {
+            id in TextTransforms.ids -> TextTransforms.run(id, text, locale)
+            id in DeveloperConversions.ids -> DeveloperConversions.run(id, text)
+            else -> when (id) {
+                "b64e" -> Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
+                "b64d" -> utf8(Base64.getDecoder().decode(text.filterNot { it.isWhitespace() }))
                 "url e" -> URLEncoder.encode(text, "UTF-8")
                 "urld" -> URLDecoder.decode(text, "UTF-8")
                 "sha256" -> digest("SHA-256", text)
@@ -52,10 +87,8 @@ object Tools {
                 "iso" -> SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
                 "json" -> prettify(text)
                 "jwt" -> decodeJwt(text)
-                else -> text
+                else -> throw IllegalArgumentException("Unknown tool: $id")
             }
-        } catch (e: Exception) {
-            "! ${e.javaClass.simpleName}: ${e.message ?: ""}"
         }
     }
 
@@ -63,19 +96,23 @@ object Tools {
         MessageDigest.getInstance(alg).digest(text.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
+    private fun utf8(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes)).toString()
+
     private fun prettify(text: String): String {
         val t = text.trim()
         return when {
             t.startsWith("{") -> JSONObject(t).toString(2)
             t.startsWith("[") -> JSONArray(t).toString(2)
-            else -> t
+            else -> throw IllegalArgumentException("Expected a JSON object or array")
         }
     }
 
     private fun decodeJwt(token: String): String {
         val parts = token.trim().split('.')
-        if (parts.size < 2) return token
-        val payload = String(Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
+        require(parts.size == 3 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) { "Invalid JWT format" }
+        val payload = utf8(Base64.getUrlDecoder().decode(parts[1]))
         return try {
             JSONObject(payload).toString(2)
         } catch (e: Exception) {

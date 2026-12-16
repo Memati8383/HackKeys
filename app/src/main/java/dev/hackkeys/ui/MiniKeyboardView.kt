@@ -24,6 +24,7 @@ class MiniKeyboardView @JvmOverloads constructor(
         set(v) { field = v; invalidate() }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bounds = RectF()
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 0.9f * resources.displayMetrics.density
@@ -39,7 +40,8 @@ class MiniKeyboardView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         paint.color = palette.bg
-        canvas.drawRoundRect(RectF(0f, 0f, w, h), dp(6f), dp(6f), paint)
+        bounds.set(0f, 0f, w, h)
+        canvas.drawRoundRect(bounds, dp(6f), dp(6f), paint)
 
         val rows = 3
         val gap = dp(2.5f)
@@ -59,9 +61,9 @@ class MiniKeyboardView @JvmOverloads constructor(
                     r == 2 && c == 0 -> palette.keyFn
                     else -> palette.key
                 }
-                val rr = RectF(left, top, left + kw, top + rowH)
-                canvas.drawRoundRect(rr, dp(2.2f), dp(2.2f), paint)
-                canvas.drawRoundRect(rr, dp(2.2f), dp(2.2f), stroke)
+                bounds.set(left, top, left + kw, top + rowH)
+                canvas.drawRoundRect(bounds, dp(2.2f), dp(2.2f), paint)
+                canvas.drawRoundRect(bounds, dp(2.2f), dp(2.2f), stroke)
                 if (labels) {
                     val letter = when (r) {
                         0 -> LETTERS_TOP.getOrNull(c)

@@ -15,7 +15,7 @@ yoktur.
 Hayır. Aynı ihtiyaca hitap eden, bağımsız ve sıfırdan yazılmış bir projedir.
 
 **Hangi Android sürümleri?**
-Android 8.0 (API 26) ve üzeri. Hedef API 35.
+Android 8.0 (API 26) ve üzeri. Hedef API 36.
 
 **Play Store'da var mı?**
 Henüz değil. İmzalı APK ve AAB

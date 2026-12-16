@@ -14,16 +14,23 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// Device tests can build a side-by-side package (-PhackkeysAppId=dev.hackkeys.audit)
+// so an installed older build keeps its signature and data untouched.
+val applicationIdOverride: String? = providers.gradleProperty("hackkeysAppId").orNull
+
 android {
+    useLibrary("android.test.runner")
+    useLibrary("android.test.base")
     namespace = "dev.hackkeys"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.hackkeys"
+        applicationId = applicationIdOverride ?: "dev.hackkeys"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 530
         versionName = "5.3.0"
+        testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
 
     signingConfigs {

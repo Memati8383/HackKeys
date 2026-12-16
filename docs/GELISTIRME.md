@@ -5,7 +5,7 @@ Bu belge HackKeys'i yerelde derlemeyi, test etmeyi ve yayınlamayı anlatır.
 ## Gereksinimler
 
 - **JDK 17** (Temurin önerilir)
-- **Android SDK 35** + `platform-tools` + `build-tools`
+- **Android SDK 36** + `platform-tools` + `build-tools`
 - **Git**
 - Windows, macOS veya Linux
 
@@ -47,7 +47,9 @@ Klavyeyi etkinleştirme adımları: [Kurulum](KURULUM.md).
 ./gradlew :app:lintDebug
 ```
 
-- 16 birim testi: `Keys`, `Layouts` ve `InputRules` için saf Kotlin kontrolleri.
+- 208 birim testi: `Keys`, `Layouts`, `InputRules`, dil motoru, yedekleme,
+  pano ve düzeltme kuralları için saf Kotlin kontrolleri. Cihaz senaryoları
+  `app/src/androidTest` altındadır (23 test, ayrı paketle koşar).
 - Test sonuçları: `app/build/test-results/testDebugUnitTest/`
 - Lint raporu: `app/build/reports/lint-results-debug.html`
 - Lint ayrı bir Gradle görevidir; hata bulursa komut başarısız olur. CI'da da
@@ -122,8 +124,8 @@ gh repo edit Memati8383/HackKeys \
 Sürüm tek yerde: `app/build.gradle.kts`
 
 ```kotlin
-versionCode = 520
-versionName = "5.2.0"
+versionCode = 530
+versionName = "5.3.0"
 ```
 
 - `versionCode` her yayında artmalıdır.
@@ -200,6 +202,43 @@ Klavyeyi zorla seçmek:
 adb shell ime enable dev.hackkeys/.ime.HackIme
 adb shell ime set dev.hackkeys/.ime.HackIme
 ```
+
+### Cihaz testleri (yan yana paket)
+
+Kurulu bir sürümün imzasını ve verisini bozmadan test etmek için ayrı uygulama
+kimliğiyle derleyin:
+
+```bash
+./gradlew "-PhackkeysAppId=dev.hackkeys.audit" :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+Tek seferlik çalıştırma:
+
+```bash
+adb shell ime set dev.hackkeys.audit/dev.hackkeys.ime.HackIme
+adb shell am instrument -w -r \
+  -e class dev.hackkeys.DeviceKeyboardTest#test01RealTouchTypingAndBackspace \
+  dev.hackkeys.audit.test/android.test.InstrumentationTestRunner
+```
+
+Tümü (her test ayrı süreçte, zaman aşımında `force-stop`, sonunda özgün IME geri):
+
+```bash
+powershell -ExecutionPolicy Bypass -File tools/resume-device-tests.ps1 -All \
+  -Package dev.hackkeys.audit -TimeoutSeconds 180
+```
+
+Notlar:
+
+- Ekran uykuya dalarsa IME hiç açılmaz; betik her testten önce ekranı uyandırır
+  ve kilit ekranını kapatır.
+- `TerminalAppTest` gerçek **Termux 0.118.1** ile çalışır. Termux kurulu değilse
+  test açıkça başarısız olur; sahte bir editörle değiştirilmez.
+- Termux'un `PATH`'i yalnızca kendi önekini içerir; sistem araçları
+  `/system/bin/...` ile çağrılır. Test, dosya işaretleriyle sonucu doğrular.
+- Testler uygulamayı kaldırmaz ve verisini temizlemez.
 
 Log:
 
