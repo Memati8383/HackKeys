@@ -17,7 +17,9 @@ object BackupIO {
         return bytes
     }
 
-    fun read(input: InputStream, limit: Int = MAX_BYTES): String {
+    fun read(input: InputStream, limit: Int = MAX_BYTES): String = decodeText(readBytes(input, limit))
+
+    fun readBytes(input: InputStream, limit: Int = MAX_BYTES): ByteArray {
         require(limit > 0)
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
@@ -27,9 +29,11 @@ object BackupIO {
             require(count <= limit - output.size()) { "Backup too large" }
             output.write(buffer, 0, count)
         }
-        return Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(output.toByteArray())).toString()
+        return output.toByteArray()
     }
+
+    fun decodeText(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes)).toString()
 }

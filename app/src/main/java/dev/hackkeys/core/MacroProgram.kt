@@ -7,6 +7,7 @@ object MacroProgram {
     sealed class Step {
         data class Text(val value: String) : Step()
         data class Key(val name: String, val modifiers: Set<String> = emptySet()) : Step()
+        data class Wait(val ms: Int) : Step()
     }
 
     private val keys = setOf("ENTER", "TAB", "ESC", "BACKSPACE", "DEL", "LEFT", "RIGHT",
@@ -33,7 +34,13 @@ object MacroProgram {
                     val parts = token.split('+')
                     val mods = parts.dropLast(1)
                     val key = parts.last()
+                    val wait = if (token.startsWith("WAIT:"))
+                        token.removePrefix("WAIT:").toIntOrNull()?.takeIf { it in 1..30_000 } else null
                     when {
+                        wait != null -> {
+                            flush()
+                            output.add(Step.Wait(wait))
+                        }
                         token == "SPACE" -> text.append(' ')
                         token == "LBRACE" -> text.append('{')
                         token == "RBRACE" -> text.append('}')

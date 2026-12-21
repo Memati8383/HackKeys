@@ -32,6 +32,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -157,6 +158,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::prefs.isInitialized) applySecureScreen()
         if (::content.isInitialized) refresh(keepScroll = true)
     }
 
@@ -200,13 +202,35 @@ class MainActivity : Activity() {
                     }
                 }, "HackKeys-backup").start()
             }
+            RC_BACKUP_ENC -> {
+                val json = backupJson()
+                fileOperationRunning = true
+                Thread({
+                    val result = runCatching {
+                        val plain = dev.hackkeys.core.BackupIO.encode(json)
+                        val sealed = dev.hackkeys.core.BackupCrypto.encrypt(plain)
+                        requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(sealed) }
+                    }
+                    runOnUiThread {
+                        fileOperationRunning = false
+                        if (!isFinishing && !isDestroyed) {
+                            closeSheet()
+                            toast(if (result.isSuccess) s("Şifreli yedek yazıldı", "Encrypted backup written")
+                                else s("Yedek yazılamadı; dosya boyutunu ve erişimi kontrol et", "Backup not written; check size and access"))
+                        }
+                    }
+                }, "HackKeys-backup-enc").start()
+            }
             RC_RESTORE -> {
                 fileOperationRunning = true
                 Thread({
                 val text = runCatching {
-                    contentResolver.openInputStream(uri)?.use {
-                        dev.hackkeys.core.BackupIO.read(it)
-                    }
+                    val bytes = contentResolver.openInputStream(uri)?.use {
+                        dev.hackkeys.core.BackupIO.readBytes(it)
+                    } ?: return@runCatching null
+                    val plain = if (dev.hackkeys.core.BackupCrypto.isEncrypted(bytes))
+                        dev.hackkeys.core.BackupCrypto.decrypt(bytes) else bytes
+                    dev.hackkeys.core.BackupIO.decodeText(plain)
                 }.getOrNull()
                 val parsed = runCatching {
                     JSONObject(text ?: "").also {
@@ -850,6 +874,14 @@ class MainActivity : Activity() {
     private fun micGranted(): Boolean =
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    private fun applySecureScreen() {
+        if (prefs.secureScreen) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     private fun applySystemBars() {
         window.statusBarColor = pal.bg
         window.navigationBarColor = pal.bg
@@ -869,6 +901,7 @@ class MainActivity : Activity() {
     private companion object {
         const val RC_BACKUP = 11
         const val RC_RESTORE = 12
+        const val RC_BACKUP_ENC = 13
     }
 
     // ------------------------------------------------------------------ page 1 · setup
@@ -1405,51 +1438,58 @@ class MainActivity : Activity() {
     }
 
     private fun layoutPicker(): View {
-        val row = hl()
+        val col = vl()
         val options = listOf(
-            "qwerty" to "QWERTY" to s("İngilizce dizilim", "English layout"),
-            "trq" to s("TÜRKÇE Q", "TURKISH Q") to s("ğ ü ş ç ı", "ğ ü ş ç ı"),
+            Triple("qwerty", "QWERTY", s("İngilizce dizilim", "English layout")),
+            Triple("trq", s("TÜRKÇE Q", "TURKISH Q"), s("ğ ü ş ç ı", "ğ ü ş ç ı")),
+            Triple("dvorak", "DVORAK", s("Dvorak dizilimi", "Dvorak layout")),
+            Triple("workman", "WORKMAN", s("Workman dizilimi", "Workman layout")),
         )
-        for ((i, item) in options.withIndex()) {
-            val id = item.first.first
-            val name = item.first.second
-            val sub = item.second
-            val selected = prefs.layout == id
-            val cell = vl()
-            cell.setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-            cell.background = if (selected)
-                rounded(Themes.alpha(pal.accent, 13), 16f, Themes.alpha(pal.accent, 130), 1f)
-            else rounded(pal.surface, 16f, pal.line, 1f)
-            val titleRow = hl()
-            titleRow.addView(
-                tv(name, 12.5f, if (selected) pal.accent else pal.text, mono = true, bold = true),
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-            )
-            if (selected) {
+        for (pair in options.chunked(2)) {
+            val row = hl()
+            for ((i, item) in pair.withIndex()) {
+                val id = item.first
+                val name = item.second
+                val sub = item.third
+                val selected = prefs.layout == id
+                val cell = vl()
+                cell.setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                cell.background = if (selected)
+                    rounded(Themes.alpha(pal.accent, 13), 16f, Themes.alpha(pal.accent, 130), 1f)
+                else rounded(pal.surface, 16f, pal.line, 1f)
+                val titleRow = hl()
                 titleRow.addView(
-                    GlyphView(this, GlyphView.CHECK, pal.accent),
-                    LinearLayout.LayoutParams(dp(15f), dp(15f)),
+                    tv(name, 12.5f, if (selected) pal.accent else pal.text, mono = true, bold = true),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
                 )
-            }
-            cell.addView(titleRow)
-            cell.addView(space(3f))
-            cell.addView(tv(sub, 10f, pal.muted))
-            cell.isFocusable = true
-            cell.isSelected = selected
-            cell.buttonRole(name)
-            cell.pressFeedback(0.98f)
-            cell.setOnClickListener {
-                if (prefs.layout != id) {
-                    prefs.layout = id
-                    it.selectionPop()
-                    refresh(keepScroll = true, fade = true)
+                if (selected) {
+                    titleRow.addView(
+                        GlyphView(this, GlyphView.CHECK, pal.accent),
+                        LinearLayout.LayoutParams(dp(15f), dp(15f)),
+                    )
                 }
+                cell.addView(titleRow)
+                cell.addView(space(3f))
+                cell.addView(tv(sub, 10f, pal.muted))
+                cell.isFocusable = true
+                cell.isSelected = selected
+                cell.buttonRole(name)
+                cell.pressFeedback(0.98f)
+                cell.setOnClickListener {
+                    if (prefs.layout != id) {
+                        prefs.layout = id
+                        it.selectionPop()
+                        refresh(keepScroll = true, fade = true)
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins(if (i == 0) 0 else dp(4f), 0, if (i == 0) dp(4f) else 0, 0)
+                row.addView(cell, lp)
             }
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            lp.setMargins(if (i == 0) 0 else dp(4f), 0, if (i == 0) dp(4f) else 0, 0)
-            row.addView(cell, lp)
+            col.addView(row)
+            col.addView(space(8f))
         }
-        return row
+        return col
     }
 
     private fun themeGrid(): View {
@@ -1692,6 +1732,19 @@ class MainActivity : Activity() {
         content.addView(space(18f))
         content.addView(privacyCard())
         content.addView(space(16f))
+        content.addView(settingsGroup(s("GİZLİLİK", "PRIVACY"), listOf(
+            ToggleSpec(
+                s("Ekran görüntüsünü engelle", "Block screenshots"),
+                s("Görüntü ve son uygulamalar önizlemesi kapalı", "Blocks screenshots and the recents preview"),
+                { prefs.secureScreen }, { prefs.secureScreen = it; applySecureScreen() },
+            ),
+            ToggleSpec(
+                s("Panoyu diske yaz", "Persist clipboard"),
+                s("Kapalıyken pano yalnız bellekte tutulur", "Off keeps clipboard history in memory only"),
+                { prefs.clipPersist }, { prefs.clipPersist = it; ClipboardStore(this, prefs).reload() },
+            ),
+        )))
+        content.addView(space(16f))
         content.addView(aboutGroup())
         content.addView(space(20f))
         content.addView(resetRow())
@@ -1815,8 +1868,15 @@ class MainActivity : Activity() {
         card.addView(dataRow(GlyphView.CODE, s("Makrolar", "Macros"),
             s("Oluştur, düzenle, incele", "Create, edit, inspect")) { openMacrosSheet() })
         card.addView(hairline(41f))
+        val remaps = prefs.keyOverrides().size
+        card.addView(dataRow(GlyphView.CODE, s("Tuş eşleme", "Key remap"),
+            if (remaps == 0) s("özel tuş yok", "no custom keys") else s("$remaps tuş", "$remaps keys")) {
+            openKeyMapSheet()
+        })
+        card.addView(hairline(41f))
         card.addView(dataRow(GlyphView.CODE, s("Çevrimdışı araçlar", "Offline tools"),
-            s("33 araç · açık giriş ve sonuç", "33 tools · explicit input and output")) {
+            s("${dev.hackkeys.core.Tools.all.size} araç · açık giriş ve sonuç",
+                "${dev.hackkeys.core.Tools.all.size} tools · explicit input and output")) {
             startActivity(Intent(this, ToolsActivity::class.java))
         })
         card.addView(hairline(41f))
@@ -2405,6 +2465,15 @@ class MainActivity : Activity() {
             runCatching { startActivityForResult(intent, RC_BACKUP) }
         })
         body.addView(space(8f))
+        body.addView(sheetButton(s("Şifreli yedek al (bu cihaz)", "Encrypted backup (this device)"), ghost = true) {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_TITLE, "hackkeys-backup.hkb")
+            }
+            runCatching { startActivityForResult(intent, RC_BACKUP_ENC) }
+        })
+        body.addView(space(8f))
         body.addView(sheetButton(s("Yedekten geri yükle", "Restore from backup"), ghost = true) {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -2412,7 +2481,83 @@ class MainActivity : Activity() {
             }
             runCatching { startActivityForResult(intent, RC_RESTORE) }
         })
-        showSheet(s("Yedek", "Backup"), body, 0.48f)
+        showSheet(s("Yedek", "Backup"), body, 0.56f)
+    }
+
+    // ------------------------------------------------------------------ key remap
+
+    private fun openKeyMapSheet() {
+        val body = vl()
+        val keyField = sheetField(s("tuş: | - ; gibi", "key: like | - ;"))
+        val valueField = sheetField(s("yazılacak metin", "text to insert"), mono = false)
+        keyField.filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+        valueField.filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+        val addRow = hl()
+        addRow.addView(keyField, LinearLayout.LayoutParams(dp(76f), dp(46f)).apply { rightMargin = dp(5f) })
+        addRow.addView(valueField, LinearLayout.LayoutParams(0, dp(46f), 1f).apply { rightMargin = dp(5f) })
+        val plus = FrameLayout(this).apply {
+            background = pressable(pal.accent, 12f, Themes.blend(pal.accent, pal.text, 0.16f))
+            buttonRole(s("Tuş eşlemesi ekle", "Add key remap"))
+            pressFeedback(0.94f)
+        }
+        plus.addView(
+            GlyphView(this, GlyphView.PLUS, pal.onAccent),
+            FrameLayout.LayoutParams(dp(17f), dp(17f)).apply { gravity = Gravity.CENTER },
+        )
+        plus.setOnClickListener {
+            val key = keyField.text.toString().trim()
+            val value = valueField.text.toString()
+            val current = prefs.keyOverrides().toMutableMap()
+            if (!dev.hackkeys.core.KeyOverrides.validKey(key) ||
+                !dev.hackkeys.core.KeyOverrides.validValue(value)) {
+                toast(s("Tuş 1–8 karakter (boşluksuz), metin 1–128 karakter olmalı",
+                    "Key must be 1–8 characters without spaces, text 1–128 characters"))
+            } else if (key !in current && current.size >= dev.hackkeys.core.KeyOverrides.MAX) {
+                toast(s("En fazla ${dev.hackkeys.core.KeyOverrides.MAX} eşleme", "At most ${dev.hackkeys.core.KeyOverrides.MAX} remaps"))
+            } else {
+                current[key] = value
+                prefs.setKeyOverrides(current)
+                openKeyMapSheet()
+            }
+        }
+        addRow.addView(plus, LinearLayout.LayoutParams(dp(46f), dp(46f)))
+        body.addView(addRow)
+        body.addView(space(9f))
+        val rows = prefs.keyOverrides()
+        if (rows.isEmpty()) {
+            body.addView(emptyState(
+                GlyphView.CODE,
+                s("Özel tuş yok", "No custom keys"),
+                s("Bir tuşu kendi metninle değiştir; klavyede o tuşa basınca metin yazılır.",
+                    "Replace a key with your own text; tapping it types that text."),
+            ))
+        } else {
+            for ((key, value) in rows) {
+                val row = hl()
+                row.setPadding(dp(11f), dp(10f), dp(4f), dp(10f))
+                row.background = rounded(pal.raised, 13f, pal.line, 1f)
+                val cap = tv(key, 10.5f, pal.onAccent, mono = true, bold = true, gravity = Gravity.CENTER)
+                cap.background = rounded(pal.accent, 7f)
+                cap.setPadding(dp(7f), dp(4f), dp(7f), dp(4f))
+                row.addView(cap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(9f) })
+                row.addView(tv(value, 11.5f, pal.muted, mono = true).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(sheetMini("×", danger, s("Sil", "Delete")) {
+                    val next = prefs.keyOverrides().toMutableMap()
+                    next.remove(key)
+                    prefs.setKeyOverrides(next)
+                    openKeyMapSheet()
+                })
+                body.addView(row)
+                body.addView(space(4f))
+            }
+        }
+        showSheet(s("Tuş eşleme", "Key remap"), body, 0.82f, subtitle = s(
+            "Klavyedeki bir karakter tuşunu kendi metninle değiştirir. Parola alanlarında çalışmaz.",
+            "Replaces a character key with your own text. Disabled in password fields.",
+        ))
     }
 
     private fun backupJson(): String {

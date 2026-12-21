@@ -197,15 +197,17 @@ class DeviceKeyboardTest : InstrumentationTestCase() {
 
     /**
      * The IME keeps the tool page in memory for the lifetime of the service, so a
-     * previous test can leave any page showing. Paging five times lands on KEYS
+     * previous test can leave any page showing. Paging six times lands on KEYS
      * from wherever we start instead of assuming SHELL.
      */
     private fun tapToolNext(times: Int) {
         repeat(times) {
-            val label = listOf("SHELL", "CODE", "EDIT", "NAV", "MOD", "KEYS").first { hasKey(it) }
+            val label = TOOL_PAGE_LABELS.first { hasKey(it) }
             tap(label)
         }
     }
+
+    private val TOOL_PAGE_LABELS = listOf("SHELL", "CODE", "EDIT", "NAV", "MOD", "CTRL", "KEYS")
 
     private fun text(): String {
         var result = ""
@@ -427,7 +429,7 @@ class DeviceKeyboardTest : InstrumentationTestCase() {
             assertTrue(macros.save("zz", "hi"))
             prefs.togglePinnedMacro("zz")
             open()
-            tapToolNext(5)
+            tapToolNext(6)
             tap("Makro zz")
             assertEquals("hi", text())
         } finally {

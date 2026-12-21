@@ -6,11 +6,13 @@ import java.util.ArrayDeque
 
 class MacroPlaybackTest {
     private val queue = ArrayDeque<() -> Unit>()
+    private val delays = ArrayDeque<Long>()
     private val applied = mutableListOf<MacroProgram.Step>()
     private val results = mutableListOf<Boolean>()
     private fun drain() { while (queue.isNotEmpty()) queue.removeFirst().invoke() }
     private fun runner(accept: (MacroProgram.Step) -> Boolean = { true }) = MacroPlayback(
-        { queue.addLast(it) }, { applied.add(it); accept(it) }, { results.add(it) })
+        { delay, block -> delays.addLast(delay); queue.addLast(block) },
+        { applied.add(it); accept(it) }, { results.add(it) })
 
     @Test fun stepsYieldAndPreserveOrder() {
         val runner = runner()
@@ -87,5 +89,15 @@ class MacroPlaybackTest {
         drain()
         assertEquals(listOf(false, true), results)
         assertEquals(listOf(MacroProgram.Step.Text("old"), MacroProgram.Step.Text("new")), applied)
+    }
+
+    @Test fun waitStepSchedulesItsOwnDelayWithoutEditorCall() {
+        val runner = runner()
+        val program = MacroProgram.parse("a{WAIT:500}b")
+        runner.start(program)
+        drain()
+        assertEquals(listOf(MacroProgram.Step.Text("a"), MacroProgram.Step.Text("b")), applied)
+        assertTrue(500L in delays)
+        assertEquals(listOf(true), results)
     }
 }

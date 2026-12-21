@@ -172,6 +172,52 @@ class Prefs(ctx: Context) {
         get() = p.getString("voice_lang", "tr-TR") ?: "tr-TR"
         set(v) = edit { putString("voice_lang", v) }
 
+    /** Terminal detection: "auto" (package list + TYPE_NULL), "on" or "off". */
+    var terminalMode: String
+        get() = p.getString("terminal_mode", "auto") ?: "auto"
+        set(v) = edit { putString("terminal_mode", v) }
+
+    fun extraTerminalPackages(): List<String> =
+        TerminalPackages.decode(p.getString("terminal_packages", "").orEmpty())
+
+    fun toggleTerminalPackage(pkg: String): Boolean {
+        val next = TerminalPackages.toggle(extraTerminalPackages(), pkg)
+        edit { putString("terminal_packages", TerminalPackages.encode(next)) }
+        return pkg in next
+    }
+
+    /** Held character/tab keys repeat instead of opening the accent popup. */
+    var holdRepeat: Boolean
+        get() = p.getBoolean("hold_repeat", false)
+        set(v) = edit { putBoolean("hold_repeat", v) }
+
+    /** Delay between macro steps in milliseconds. */
+    var macroDelay: Int
+        get() = p.getInt("macro_delay", 16)
+        set(v) = edit { putInt("macro_delay", v.coerceIn(0, 500)) }
+
+    /** Send ESC before Alt+key in terminals (classic Meta-as-Escape). */
+    var altEscape: Boolean
+        get() = p.getBoolean("alt_escape", false)
+        set(v) = edit { putBoolean("alt_escape", v) }
+
+    /** Keep clipboard history in memory only; nothing is written to disk. */
+    var clipPersist: Boolean
+        get() = p.getBoolean("clip_persist", true)
+        set(v) = edit { putBoolean("clip_persist", v) }
+
+    /** Block screenshots and the recents thumbnail for the setup app screens. */
+    var secureScreen: Boolean
+        get() = p.getBoolean("secure_screen", false)
+        set(v) = edit { putBoolean("secure_screen", v) }
+
+    fun keyOverrides(): Map<String, String> =
+        KeyOverrides.decode(p.getString("key_overrides", "").orEmpty())
+
+    fun setKeyOverrides(rows: Map<String, String>) {
+        edit { putString("key_overrides", KeyOverrides.encode(rows)) }
+    }
+
     /**
      * Light/dark mode for the setup app only: "auto" follows the system night
      * mode, "light"/"dark" pin it. The keyboard keeps using [palette].

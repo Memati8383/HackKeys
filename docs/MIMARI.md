@@ -9,8 +9,8 @@ tasarım kararlarını açıklar.
 | Ölçü | Değer |
 | --- | --- |
 | Uygulama Kotlin dosyası | 51 |
-| Uygulama kodu | ~10.000 satır (51 Kotlin dosyası) |
-| Test dosyası | 31 birim testi dosyası (208 test) + 3 cihaz kabul testi dosyası (23 senaryo) |
+| Uygulama kodu | ~11.600 satır (55 Kotlin dosyası) |
+| Test dosyası | 32 birim testi dosyası (225 test) + 3 cihaz kabul testi dosyası (24 test) |
 | Çalışma zamanı bağımlılığı | 0 |
 | minSdk / target / compile | 26 / 36 / 36 |
 | Sürüm | 5.3.0 (versionCode 530) |

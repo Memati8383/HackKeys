@@ -62,6 +62,7 @@ class TerminalAppTest : InstrumentationTestCase() {
         shell("rm -f $markerDir/hk-a $markerDir/hk-after $markerDir/hk-xyz")
         openTerminal()
         findKey("boşluk")
+        ensureShellPage()
 
         // Work inside the app's own external directory: Termux may write there
         // without storage permission and adb/shell can read the result.
@@ -98,6 +99,27 @@ class TerminalAppTest : InstrumentationTestCase() {
         submitAndWait("hk-xyz")
         assertTrue("Left arrow did not move the shell cursor", exists("hk-xyz"))
     }
+
+    /** The tool row keeps its last page across editors; the typing map needs SHELL. */
+    private fun ensureShellPage() {
+        val labels = listOf("SHELL", "CODE", "EDIT", "NAV", "MOD", "CTRL", "KEYS")
+        if (hasKey("SHELL")) return
+        repeat(labels.size - 1) {
+            val current = labels.firstOrNull { hasKey(it) } ?: return
+            tap(current)
+            if (current == "KEYS") return
+        }
+    }
+
+    private fun hasKey(description: String): Boolean =
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { instrumentation.uiAutomation.clearCache() }
+            instrumentation.uiAutomation.windows.any { window ->
+                window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                    window.root?.packageName?.toString() == instrumentation.targetContext.packageName &&
+                    find(window.root, description) != null
+            }
+        }.getOrDefault(false)
 
     private fun submitAndWait(name: String) {
         tap("Yeni satır")

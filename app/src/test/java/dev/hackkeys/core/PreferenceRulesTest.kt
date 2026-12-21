@@ -70,6 +70,34 @@ class PreferenceRulesTest {
         assertTrue(PreferenceRules.validate(mapOf("future_setting" to "value")).isEmpty())
     }
 
+    @Test fun newKeyboardSettingsAreValidated() {
+        val ok = mapOf(
+            "layout" to "dvorak", "terminal_mode" to "on", "macro_delay" to 4000,
+            "hold_repeat" to true, "alt_escape" to true, "clip_persist" to false,
+            "secure_screen" to true, "terminal_packages" to "com.a.b,com.c.d",
+            "key_overrides" to "|=> /dev/nullq=quit",
+        )
+        val out = PreferenceRules.validate(ok)
+        assertEquals("dvorak", out["layout"])
+        assertEquals(500, out["macro_delay"])
+        assertEquals("com.a.b,com.c.d", out["terminal_packages"])
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun malformedKeyOverridesAreRejected() {
+        PreferenceRules.validate(mapOf("key_overrides" to "novalue"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun invalidTerminalPackageIsRejected() {
+        PreferenceRules.validate(mapOf("terminal_packages" to "com.ok.app,bad package"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun unknownTerminalModeIsRejected() {
+        PreferenceRules.validate(mapOf("terminal_mode" to "maybe"))
+    }
+
     @Test fun allSupportedAccentsAndLayoutsAreAccepted() {
         for (accent in listOf("", "#aBc123", "#FFaBc123")) {
             assertEquals(accent, PreferenceRules.validate(mapOf("accent" to accent))["accent"])

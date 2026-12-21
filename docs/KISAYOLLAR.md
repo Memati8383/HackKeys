@@ -40,13 +40,21 @@ Terminalde ise ham tuş olarak gider: `Ctrl+C` gerçekten `SIGINT`'tir.
 ## Araç satırı sayfaları
 
 Araç satırının ilk tuşuna her dokunuşta sayfa değişir:
-`SHELL → CODE → EDIT → NAV → MOD → KEYS`.
+`SHELL → CODE → EDIT → NAV → MOD → CTRL → KEYS`.
 
 ### SHELL
 
 `Esc` · `Tab` · `Ctrl` · `Alt` · `/` · `|` · `-` · `_` · `← ↑ ↓ →`
 
 Kabuk işleri için gereken her şey tek satırda.
+
+### CTRL
+
+`^SP` · `^\` · `^]` · `^^` · `^_` · `^A` · `^E` · `^K` · `^N` · `^P` · `^T` · `^Y`
+
+NUL (`Ctrl+Space`), `SIGQUIT`, telnet/mosh kaçışı (`Ctrl+]`), kayıt/ayırıcı
+(`Ctrl+^`, `Ctrl+_`) ve readline/emacs satır düzenleme tuşları. Terminalde
+gerçek kontrol karakteri, metin alanlarında normal tuş olayı olarak gider.
 
 ### CODE
 
@@ -67,10 +75,18 @@ Parantez ve operatörler tek dokunuşta; uzun basınca alternatifler
 
 ```
 F1  F2  F3  F4  F5  F6  F7  F8  F9  F10 F11 F12
-Home End PgUp PgDn Ins Del ⇥ ⇤ ⌃R ⌥R
+Esc Tab Home End PgUp PgDn Ins Del ⇥ ⇤ ⌃R ⌥R
 ^C ^D ^Z ^L ^R ^A ^E ^U ^W ^X ⌫
 ⧉  //  `  ~  \  |  &  $  [  {
 ```
+
+`Esc` ve `Tab` artık FN katmanında da vardır; araç satırı kapalıyken de
+tek dokunuşla erişilir. "Basılı tut = tekrar" ayarı açıkken karakter ve Tab
+tuşları basılı tutulunca tekrarlar (aksan popup'ı bu modda kapalıdır).
+
+"Alt = ESC öneki" açıkken terminalde Alt+tuş önce `ESC` gönderir (Meta-as-Escape).
+"Terminal modu" Ayarlar → Sistem'den Oto/Açık/Kapalı yapılabilir; etkin
+uygulamanın paket adı tek dokunuşla terminal listesine eklenir.
 
 - `⌃R` / `⌥R` sağ Ctrl/Alt'tır; terminalde sağ taraf ayrımı isteyen
   uygulamalar için gerçek sağ meta bitini gönderir.

@@ -42,6 +42,9 @@ class ToolsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        if (prefs.secureScreen) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
         val pal = prefs.appPalette()
         val body = vl().apply {
             setPadding(dp(20f), dp(20f), dp(20f), dp(28f))
@@ -145,6 +148,12 @@ class ToolsActivity : Activity() {
             }
         }
         setContentView(scroll)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (prefs.secureScreen) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onDestroy() {

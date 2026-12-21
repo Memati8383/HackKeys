@@ -43,6 +43,13 @@ class MacroProgramTest {
             MacroProgram.parse("{LBRACE}ENTER{RBRACE}"))
     }
 
+    @Test fun waitTokenIsBoundedAndMalformedWaitStaysLiteral() {
+        assertEquals(listOf(MacroProgram.Step.Text("a"), MacroProgram.Step.Wait(250), MacroProgram.Step.Text("b")),
+            MacroProgram.parse("a{WAIT:250}b"))
+        assertEquals(listOf(MacroProgram.Step.Text("{WAIT:0}{WAIT:99999}{WAIT:x}")),
+            MacroProgram.parse("{WAIT:0}{WAIT:99999}{WAIT:x}"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun oversizedProgramsAreRejected() { MacroProgram.parse("x".repeat(8001)) }
 }

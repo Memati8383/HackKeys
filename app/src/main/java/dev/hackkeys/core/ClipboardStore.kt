@@ -28,6 +28,12 @@ class ClipboardStore(ctx: Context, private val prefs: Prefs) {
     fun clear(keepPins: Boolean = true) { history.clear(keepPins); save() }
 
     fun reload() {
+        if (!prefs.clipPersist) {
+            // Memory-only mode: never read old rows back, and drop any once.
+            if (storage.all.isNotEmpty()) storage.edit().clear().apply()
+            history.decode(ClipboardHistory.Snapshot("", ""), prefs.clipCap)
+            return
+        }
         history.decode(ClipboardHistory.Snapshot(storage.getString("items", "").orEmpty(),
             storage.getString("pins", "").orEmpty()), prefs.clipCap)
         prune()
@@ -42,6 +48,10 @@ class ClipboardStore(ctx: Context, private val prefs: Prefs) {
     private fun prune() { if (history.prune(prefs.clipTtl)) save() }
 
     private fun save() {
+        if (!prefs.clipPersist) {
+            if (storage.all.isNotEmpty()) storage.edit().clear().apply()
+            return
+        }
         val snapshot = history.snapshot()
         storage.edit().putString("items", snapshot.items).putString("pins", snapshot.pins).apply()
     }

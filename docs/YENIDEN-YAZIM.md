@@ -41,6 +41,53 @@ Cihaz testleri geçse de bağımsız altın set, öneri doğruluk ölçümü, p5
 gecikme, bellek ve pil ölçümü yoktur; 10/10 iddiası kurulmaz. Ayrıntı:
 [ONERI-DENETIMI.md](ONERI-DENETIMI.md).
 
+## Hacker klavye turu — 21 Aralık 2026
+
+- **Esc/Tab her zaman erişilebilir:** FN katmanı satırına `Esc` ve `Tab` eklendi;
+  araç satırı kapalıyken de tek dokunuşla erişilir.
+- **Yeni CTRL araç sayfası:** `SHELL → CODE → EDIT → NAV → MOD → CTRL → KEYS`.
+  `^SP` (NUL), `^\` (SIGQUIT), `^]` (telnet/mosh), `^^`, `^_` ve readline/emacs
+  tuşları (`^A ^E ^K ^N ^P ^T ^Y`). `Keys.ctrl` artık Shift bayrağı taşır;
+  kontrol tuşları terminalde gerçek `KeyEvent` meta bitiyle gider.
+- **Terminal modu:** `terminal_mode` (oto/açık/kapalı) + `terminal_packages`
+  (en fazla 100 paket). Ayarlar → Sistem'de etkin uygulamanın paketi tek
+  dokunuşla listeye eklenir/çıkarılır.
+- **Alt = ESC öneki:** terminalde `alt_escape` açıkken Alt+tuş önce `ESC`
+  gönderir, karakter ALT biti olmadan gider (Meta-as-Escape).
+- **Basılı tut = tekrar:** `hold_repeat` açıkken karakter ve Tab tuşları
+  basılı tutulunca tekrarlar (bu modda aksan popup'ı kapalıdır); varsayılan kapalı.
+- **Makro bekleme ve gecikme:** `{WAIT:n}` (1–30000 ms) adımı eklendi;
+  adım aralığı `macro_delay` (0–500 ms, varsayılan 16) ile ayarlanır.
+  `MacroPlayback` Zamanlayıcı `(gecikme, blok)` imzasına geçti; bekleme adımları
+  editöre gitmez.
+- **Yeni çevrimdışı araçlar (40'a çıktı):** hexdump (offset + ASCII, 4096 bayt
+  sınırı), URL ayrıştırıcı, XOR/unXOR (ilk satır anahtar), Base32 kodla/çöz
+  (RFC 4648), HTTP istek/yanıt ayrıştırıcı.
+- **Tuş eşleme:** `key_overrides` (en fazla 16, `tuş=metin`) ile bir karakter
+  tuşu kendi metnine dönüştürülür; Ayarlar → Tuş eşleme ekranından eklenir/silinir,
+  yedek doğrulamasına dahildir.
+- **Dvorak ve Workman düzenleri:** `layout` tercihine `dvorak` ve `workman`
+  eklendi; uygulama ve klavye ayarlarından seçilir.
+- **Gizlilik:** `secure_screen` açıkken uygulama ekranları `FLAG_SECURE` ile
+  korunur; `clip_persist` kapalıyken pano geçmişi diske yazılmaz ve mevcut
+  dosya temizlenir; cihaza bağlı AES-256-GCM şifreli yedek (`*.hkb`) eklendi
+  (Android Keystore anahtarı, aynı cihazda geri yüklenir). JSON yedek korunur.
+
+Doğrulama: `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+:app:assembleRelease` başarılı; **225 test, 0 başarısızlık/hata**; lint 0 hata /
+14 uyarı. Debug APK 1.187.129 bayt; release APK 238.369 bayt.
+
+Cihaz testi (25069PTEBG, Android 16): `dev.hackkeys.audit` paketiyle ayrı
+veride, audit IME varsayılan seçilerek 24 cihaz testi çalıştırıldı; **23/24
+geçti**. `DeviceKeyboardTest` 22/22 ve `ToolsActivityTest` geçti; FN Esc/Tab,
+CTRL sayfası ve yeni tuş sayacı cihazda doğrulandı. `TerminalAppTest` bu cihazda
+ortam nedeniyle düştü: testin dosya tanığı `/sdcard/Android/data/com.termux/files`
+Termux tarafından yazılamıyor (adb ile oluşturulan dizin "Permission denied").
+Ekran görüntüsüyle Termux'un tuşları, `cd / touch` komutlarını ve Enter'ı
+aldığı doğrulandı; testin dosya oracle'ı geçmedi. Test sonrası varsayılan IME
+`dev.hackkeys`'e geri alındı, audit paketleri kaldırıldı ve normal debug APK
+telefona kuruldu.
+
 ## Kod incelemesi düzeltmeleri — 21 Aralık 2026
 
 - Hakkında ekranı minSdk/targetSdk değerlerini sabit metin yerine

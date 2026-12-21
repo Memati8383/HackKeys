@@ -9,6 +9,12 @@ object Data {
     const val EN_LETTERS_1 = "qwertyuiop"
     const val EN_LETTERS_2 = "asdfghjkl"
     const val EN_LETTERS_3 = "zxcvbnm"
+    const val DVORAK_LETTERS_1 = "',.pyfgcrl"
+    const val DVORAK_LETTERS_2 = "aoeuidhtns"
+    const val DVORAK_LETTERS_3 = ";qjkxbmwvz"
+    const val WORKMAN_LETTERS_1 = "qdrwbjfup;"
+    const val WORKMAN_LETTERS_2 = "ashtgyneoi"
+    const val WORKMAN_LETTERS_3 = "zxmcvkl,./"
 
     val accents: Map<Char, String> = mapOf(
         'a' to "áàäâãåā",

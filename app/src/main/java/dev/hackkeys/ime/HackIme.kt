@@ -200,7 +200,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var macroExpected: dev.hackkeys.core.EditorSnapshot? = null
     private var macroCursor = -1
     private val macroPlayback = dev.hackkeys.core.MacroPlayback(
-        schedule = { handler.postDelayed(it, 16L) },
+        schedule = { delay, block -> handler.postDelayed(block, delay) },
+        stepDelay = { prefs.macroDelay.toLong() },
         apply = { step ->
             val ic = macroConnection
             if (ic == null || currentInputConnection !== ic || passwordField ||
@@ -219,6 +220,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                     val up = ic.sendKeyEvent(KeyEvent(time, time, KeyEvent.ACTION_UP, code, 0, meta))
                     down && up
                 }
+                    // Wait steps are scheduled by MacroPlayback and never reach apply.
+                    is MacroProgram.Step.Wait -> true
                 }
                 macroExpected = editorSnapshot(ic)
                 macroCursor = runCatching { ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0) }
@@ -545,6 +548,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         c.fontScale = prefs.fontScale / 100f
         c.previewEnabled = prefs.preview
         c.trailEnabled = prefs.trail
+        c.repeatChars = prefs.holdRepeat
         c.glideEnabled = prefs.glide && layer == Layouts.LAYER_LETTERS && proseAllowed() && !prefs.incognito && !recording
         c.shiftOn = shift
         c.capsOn = caps
@@ -573,6 +577,8 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             numericType = ei?.inputType ?: android.text.InputType.TYPE_CLASS_NUMBER,
             full = full,
             pinned = prefs.pinnedMacros(),
+            layoutId = prefs.layout,
+            overrides = prefs.keyOverrides(),
         )
     }
 
@@ -956,7 +962,19 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             editorAccepted { ic.commitText(ch, 1) }
             return
         }
-        val meta = metaState()
+        var meta = metaState()
+        if (terminal && prefs.altEscape && alt && !ctrl) {
+            // Classic Meta-as-Escape: emit ESC first, then the key without ALT.
+            val t = SystemClock.uptimeMillis()
+            val down = runCatching {
+                ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE, 0, 0))
+            }.getOrDefault(false)
+            val up = runCatching {
+                ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE, 0, 0))
+            }.getOrDefault(false)
+            if (!editorAccepted { down && up }) return
+            meta = meta and KeyEvent.META_ALT_MASK.inv()
+        }
         for (e in events) {
             if (!editorAccepted { ic.sendKeyEvent(KeyEvent(e.downTime, e.eventTime, e.action, e.keyCode,
                 e.repeatCount, meta or e.metaState)) }) return
@@ -1398,11 +1416,11 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         updateMods()
     }
 
-    private fun sendCtrl(c: Char) {
+    private fun sendCtrl(key: Key) {
         if (!finishComposing()) return
-        val code = KeyEvent.KEYCODE_A + (c.lowercaseChar() - 'a')
-        val meta = metaState() or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
-        sendKey(code, meta)
+        var meta = metaState() or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        if (key.cmd == "shift") meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        sendKey(key.code, meta)
     }
 
     /** Sends a down/up pair with an explicit meta state. */
@@ -1490,10 +1508,14 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun isTerminal(info: EditorInfo?): Boolean {
         if (info == null) return false
+        when (prefs.terminalMode) {
+            "on" -> return true
+            "off" -> return false
+        }
         if (info.inputType == EditorInfo.TYPE_NULL) return true
         // Raw key-event editors: terminals and remote shells. TYPE_NULL alone is
         // also used by some games, so unknown packages still rely on the flag.
-        return info.packageName in TERMINAL_PACKAGES
+        return info.packageName in TERMINAL_PACKAGES || info.packageName in prefs.extraTerminalPackages()
     }
 
     // ------------------------------------------------------------------ KeyCanvas.Listener
@@ -1567,7 +1589,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             }
             KeyKind.ACTION -> {
                 if (key.metaCtrl) {
-                    sendCtrl(('a' + (key.code - KeyEvent.KEYCODE_A)))
+                    sendCtrl(key)
                 } else {
                     sendAction(key.code)
                 }
@@ -1579,6 +1601,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private fun onCustom(cmd: String) {
         when {
+            cmd.startsWith("text:") -> commitTextDirect(cmd.removePrefix("text:"))
             cmd == "select:toggle" -> {
                 finishComposing()
                 selectionMode = !selectionMode
@@ -1912,7 +1935,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
             2 -> {
                 val lay = vl()
-                lay.addView(choiceRow(s("Düzen", "Layout"), listOf("qwerty" to "QWERTY", "trq" to s("TÜRKÇE Q", "TURKISH Q")), prefs.layout) {
+                lay.addView(choiceRow(s("Düzen", "Layout"), listOf(
+                    "qwerty" to "QWERTY", "trq" to s("TR Q", "TR Q"),
+                    "dvorak" to "DVORAK", "workman" to "WORKMAN",
+                ), prefs.layout) {
                     prefs.layout = it; rebuild()
                 })
                 lay.addView(choiceRow(s("Araç satırı", "Tool row"), listOf("on" to s("AÇIK", "ON"), "auto" to s("OTO", "AUTO"), "off" to s("KAPALI", "OFF")), prefs.topMode) {
@@ -1938,6 +1964,10 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 typ.addView(toggleRow(s("Parmak izi", "Swipe trail"), prefs.trail) { prefs.trail = it; rebuild() })
                 typ.addView(toggleRow(s("Çift boşluk = nokta", "Double-space = period"), prefs.doubleSpace) { prefs.doubleSpace = it })
                 typ.addView(toggleRow(s("Yazdıklarımı öğren", "Learn my words"), prefs.learn) { prefs.learn = it })
+                typ.addView(toggleRow(s("Basılı tut = tekrar", "Hold to repeat keys"), prefs.holdRepeat) { prefs.holdRepeat = it; rebuild() })
+                typ.addView(stepRow(s("Makro adım aralığı", "Macro step delay"), prefs.macroDelay, 0, 240, 8, " ms") {
+                    prefs.macroDelay = it; rebuild()
+                })
                 body.addView(section(s("YAZIM", "TYPING"), typ))
                 body.addView(spaceView(4f))
 
@@ -1945,6 +1975,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 dev.addView(toggleRow(s("Parantez eşle", "Auto-close brackets"), prefs.autoPair) { prefs.autoPair = it })
                 dev.addView(toggleRow(s("Girintiyi koru", "Keep indentation"), prefs.smartIndent) { prefs.smartIndent = it })
                 dev.addView(toggleRow(s("Terminalde ham tuş", "Raw keys in terminal"), prefs.rawTerminal) { prefs.rawTerminal = it })
+                dev.addView(toggleRow(s("Alt = ESC öneki", "Alt = ESC prefix"), prefs.altEscape) { prefs.altEscape = it })
                 body.addView(section(s("GELİŞTİRİCİ", "DEVELOPER"), dev))
             }
 
@@ -1960,6 +1991,11 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                 sys.addView(toggleRow(s("Pano geçmişi", "Clipboard history"), prefs.clipHistory) {
                     prefs.clipHistory = it
                     if (!it) clips.clear(true)
+                    rebuild()
+                })
+                sys.addView(toggleRow(s("Panoyu diske yaz", "Persist clipboard to disk"), prefs.clipPersist) {
+                    prefs.clipPersist = it
+                    clips.reload()
                     rebuild()
                 })
                 sys.addView(choiceRow(
@@ -1984,6 +2020,30 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
                     prefs.hwMods = it
                 })
                 body.addView(section(s("SİSTEM", "SYSTEM"), sys))
+                body.addView(spaceView(4f))
+
+                val term = vl()
+                term.addView(choiceRow(
+                    s("Terminal modu", "Terminal mode"),
+                    listOf("auto" to s("OTO", "AUTO"), "on" to s("AÇIK", "ON"), "off" to s("KAPALI", "OFF")),
+                    prefs.terminalMode,
+                ) {
+                    prefs.terminalMode = it
+                    rebuild()
+                })
+                val currentPkg = ei?.packageName
+                if (currentPkg != null && currentPkg != packageName) {
+                    val inList = currentPkg in prefs.extraTerminalPackages()
+                    term.addView(actionButton(
+                        if (inList) s("Bu uygulamayı terminal listesinden çıkar", "Remove this app from terminal list")
+                        else s("Bu uygulamayı terminal listesine ekle", "Add this app to terminal list"),
+                    ) {
+                        prefs.toggleTerminalPackage(currentPkg)
+                        rebuild()
+                    })
+                    term.addView(tv(currentPkg, 10f, pal.muted, mono = true))
+                }
+                body.addView(section(s("TERMİNAL", "TERMINAL"), term))
                 body.addView(spaceView(4f))
 
                 val priv = vl()

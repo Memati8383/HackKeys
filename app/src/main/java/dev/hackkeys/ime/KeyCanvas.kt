@@ -65,6 +65,7 @@ class KeyCanvas @JvmOverloads constructor(
     var previewEnabled = true
     var trailEnabled = true
     var glideEnabled = true
+    var repeatChars = false
 
     var keyHeightPx = 0
         set(v) { field = v; requestLayout(); invalidate() }
@@ -163,6 +164,9 @@ class KeyCanvas @JvmOverloads constructor(
         val cell = pressed ?: return@Runnable
         if (moved || spaceMoved) return@Runnable
         longPressed = true
+        // With hold-to-repeat on, a held character repeats instead of opening
+        // the accent popup, so the two long-press behaviours never fight.
+        if (repeatChars && cell.key.kind == KeyKind.CHAR) return@Runnable
         val alts = cell.key.alt
         if (!alts.isNullOrEmpty()) {
             altChars = cell.key.label + alts
@@ -175,10 +179,14 @@ class KeyCanvas @JvmOverloads constructor(
         }
     }
 
+    private fun repeats(key: Key): Boolean =
+        key.repeat || (repeatChars && (key.kind == KeyKind.CHAR ||
+            (key.kind == KeyKind.ACTION && key.code == KeyEvent.KEYCODE_TAB)))
+
     private val repeatRunnable = object : Runnable {
         override fun run() {
             val cell = pressed ?: return
-            if (!cell.key.repeat || suppressTap) return
+            if (!repeats(cell.key) || suppressTap || altChars != null) return
             listener?.onRepeatKey(cell.key, repeatCtrl, repeatAlt, repeatShift)
             if (pressed === cell && !suppressTap) handler.postDelayed(this, 55)
         }
@@ -509,7 +517,8 @@ class KeyCanvas @JvmOverloads constructor(
                 glidePoints.clear()
 
                 listener?.onFeedback()
-                if (cell.key.repeat) {
+                val repeating = repeats(cell.key)
+                if (repeating) {
                     repeatCtrl = ctrlOn
                     repeatAlt = altOn
                     repeatShift = shiftOn || capsOn
@@ -518,7 +527,7 @@ class KeyCanvas @JvmOverloads constructor(
                     sentOnDown = true
                     handler.postDelayed(repeatRunnable, 380)
                 }
-                if (glideEnabled && cell.key.isLetter) {
+                if (glideEnabled && cell.key.isLetter && !repeating) {
                     glidePath.append(cell.key.label)
                     glidePoints.add(e.x to e.y)
                 }
@@ -560,19 +569,19 @@ class KeyCanvas @JvmOverloads constructor(
                     handler.removeCallbacks(repeatRunnable)
                 }
 
-                if (cell.key.repeat && !cell.rect.contains(e.x, e.y)) {
+                if (repeats(cell.key) && !cell.rect.contains(e.x, e.y)) {
                     handler.removeCallbacks(repeatRunnable)
                     suppressTap = true
                 }
 
-                if (!glideEnabled && !cell.key.repeat && cell.key.kind != KeyKind.SPACE && moved) {
+                if (!glideEnabled && !repeats(cell.key) && cell.key.kind != KeyKind.SPACE && moved) {
                     val target = keyAt(e.x, e.y)
                     handler.removeCallbacks(longPressRunnable)
                     pressed = target
                     if (target == null) suppressTap = true
                 }
 
-                if (glideEnabled && cell.key.isLetter && altChars == null) {
+                if (glideEnabled && cell.key.isLetter && altChars == null && !repeats(cell.key)) {
                     if (Math.abs(dx) > dp(10f) || Math.abs(dy) > dp(10f)) gliding = true
                     if (gliding) {
                         if (glidePoints.size >= 256) {
@@ -872,6 +881,8 @@ class KeyCanvas @JvmOverloads constructor(
                 "wrap:`" -> if (tr) "Seçimi ters tırnağa al" else "Wrap selection in backticks"
                 else -> if (key.cmd.startsWith("macro:"))
                     (if (tr) "Makro " else "Macro ") + key.cmd.removePrefix("macro:")
+                else if (key.cmd.startsWith("text:"))
+                    (if (tr) "Özel tuş, " else "Custom key, ") + key.cmd.removePrefix("text:")
                 else key.label
             }
             KeyKind.ACTION -> when (key.code) {

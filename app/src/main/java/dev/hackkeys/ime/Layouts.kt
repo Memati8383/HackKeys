@@ -17,8 +17,9 @@ object Layouts {
     const val TOOL_EDIT = 2
     const val TOOL_NAV = 3
     const val TOOL_MODIFY = 4
-    const val TOOL_USER = 5
-    const val TOOL_PAGES = 6
+    const val TOOL_CTRL = 5
+    const val TOOL_USER = 6
+    const val TOOL_PAGES = 7
 
     fun rows(
         layer: Int,
@@ -34,6 +35,8 @@ object Layouts {
         numericType: Int = android.text.InputType.TYPE_CLASS_NUMBER,
         full: Boolean = false,
         pinned: List<String> = emptyList(),
+        layoutId: String = "",
+        overrides: Map<String, String> = emptyMap(),
     ): List<List<Key>> {
         if (numeric) return numericRows(numericType)
 
@@ -51,7 +54,7 @@ object Layouts {
         }
 
         when (layer) {
-            LAYER_LETTERS -> out.addAll(letterRows(turkish, compact, hintDigits && !digits))
+            LAYER_LETTERS -> out.addAll(letterRows(turkish, compact, hintDigits && !digits, layoutId))
             LAYER_SYMBOLS -> out.addAll(symbolRows(digits))
             else -> out.addAll(fnRows())
         }
@@ -60,7 +63,16 @@ object Layouts {
         // thumbs reach it without paging the tool row.
         if (full && !showCursorRow && layer != LAYER_FN) out.add(cursorRow())
         out.add(bottomRow(layer, compact))
-        return out
+        if (overrides.isEmpty()) return out
+        return out.map { row -> row.map { applyOverride(it, overrides) } }
+    }
+
+    /** Replaces a plain character key with a user-defined text key. */
+    private fun applyOverride(key: Key, overrides: Map<String, String>): Key {
+        if (key.kind != KeyKind.CHAR) return key
+        val value = overrides[key.label] ?: return key
+        val label = if (value.length <= 3) value else value.take(2) + "…"
+        return key.copy(label = label, kind = KeyKind.CUSTOM, cmd = "text:$value", alt = null)
     }
 
     private fun toolName(page: Int): String = when (page % TOOL_PAGES) {
@@ -69,6 +81,7 @@ object Layouts {
         TOOL_EDIT -> "EDIT"
         TOOL_NAV -> "NAV"
         TOOL_MODIFY -> "MOD"
+        TOOL_CTRL -> "CTRL"
         else -> "KEYS"
     }
 
@@ -138,6 +151,23 @@ object Layouts {
                 row.add(Keys.custom("DelLn", "line:delete"))
                 row.add(Keys.custom("SelLn", "line:select"))
             }
+            TOOL_CTRL -> {
+                // Control characters that readline, emacs, tmux and shells expect:
+                // NUL, SIGQUIT, telnet/mosh escape, record/unit separators and the
+                // classic line-editing keys.
+                row.add(Keys.ctrl("^SP", KeyEvent.KEYCODE_SPACE))
+                row.add(Keys.ctrl("^\\", KeyEvent.KEYCODE_BACKSLASH))
+                row.add(Keys.ctrl("^]", KeyEvent.KEYCODE_RIGHT_BRACKET))
+                row.add(Keys.ctrl("^^", KeyEvent.KEYCODE_6, shift = true))
+                row.add(Keys.ctrl("^_", KeyEvent.KEYCODE_MINUS, shift = true))
+                row.add(Keys.ctrl("^A", KeyEvent.KEYCODE_A))
+                row.add(Keys.ctrl("^E", KeyEvent.KEYCODE_E))
+                row.add(Keys.ctrl("^K", KeyEvent.KEYCODE_K))
+                row.add(Keys.ctrl("^N", KeyEvent.KEYCODE_N))
+                row.add(Keys.ctrl("^P", KeyEvent.KEYCODE_P))
+                row.add(Keys.ctrl("^T", KeyEvent.KEYCODE_T))
+                row.add(Keys.ctrl("^Y", KeyEvent.KEYCODE_Y))
+            }
             else -> {
                 // Pinned macros fill a fixed thirteen-cell row so every tool page
                 // keeps the same key count and the row never reflows.
@@ -171,13 +201,17 @@ object Layouts {
         return list
     }
 
-    private fun letters(turkish: Boolean): Array<String> = if (turkish)
-        arrayOf(Data.TR_LETTERS_1, Data.TR_LETTERS_2, Data.TR_LETTERS_3)
-    else
-        arrayOf(Data.EN_LETTERS_1, Data.EN_LETTERS_2, Data.EN_LETTERS_3)
+    private fun letters(turkish: Boolean, layoutId: String = ""): Array<String> = when {
+        layoutId == "dvorak" -> arrayOf(
+            Data.DVORAK_LETTERS_1, Data.DVORAK_LETTERS_2, Data.DVORAK_LETTERS_3)
+        layoutId == "workman" -> arrayOf(
+            Data.WORKMAN_LETTERS_1, Data.WORKMAN_LETTERS_2, Data.WORKMAN_LETTERS_3)
+        turkish -> arrayOf(Data.TR_LETTERS_1, Data.TR_LETTERS_2, Data.TR_LETTERS_3)
+        else -> arrayOf(Data.EN_LETTERS_1, Data.EN_LETTERS_2, Data.EN_LETTERS_3)
+    }
 
-    private fun letterRows(turkish: Boolean, compact: Boolean, hints: Boolean): List<List<Key>> {
-        val src = letters(turkish)
+    private fun letterRows(turkish: Boolean, compact: Boolean, hints: Boolean, layoutId: String): List<List<Key>> {
+        val src = letters(turkish, layoutId)
         val out = ArrayList<List<Key>>(3)
         val digits = "1234567890"
 
@@ -248,6 +282,8 @@ object Layouts {
         for (i in 0 until 12) r1.add(Keys.action("F${i + 1}", KeyEvent.KEYCODE_F1 + i))
 
         val r2 = listOf(
+            Keys.action("Esc", KeyEvent.KEYCODE_ESCAPE),
+            Keys.action("Tab", KeyEvent.KEYCODE_TAB),
             Keys.action("Home", KeyEvent.KEYCODE_MOVE_HOME),
             Keys.action("End", KeyEvent.KEYCODE_MOVE_END),
             Keys.action("PgUp", KeyEvent.KEYCODE_PAGE_UP),

@@ -49,24 +49,24 @@ APK boyutları derlemeye göre değişir; güncel ölçümler `docs/YENIDEN-YAZI
 
 | Alan | Ne var? |
 | --- | --- |
-| **Düzen** | QWERTY ve Türkçe Q; kompakt ve ayrı sayı satırı; tam düzen (sayı satırı + ayrı ok kümesi); tek el (sol/sağ) |
-| **Katmanlar** | Harf → `?123` (tam ASCII) → `FN` (F1–F12, Ctrl kombinasyonları, sağ `Ctrl`/`Alt`, oklar) |
-| **Araç satırı** | `SHELL` · `CODE` · `EDIT` · `NAV` · `MOD` · `KEYS`: Esc/Tab/oklar, parantezler, `^C ^D ^Z ^R`, seçim/girinti/çoğalt/yorumla, sabitlenmiş makrolar |
+| **Düzen** | QWERTY, Türkçe Q, Dvorak, Workman; kompakt ve ayrı sayı satırı; tam düzen (sayı satırı + ayrı ok kümesi); tek el (sol/sağ); tuş eşleme |
+| **Katmanlar** | Harf → `?123` (tam ASCII) → `FN` (F1–F12, Esc/Tab, Ctrl kombinasyonları, sağ `Ctrl`/`Alt`, oklar) |
+| **Araç satırı** | `SHELL` · `CODE` · `EDIT` · `NAV` · `MOD` · `CTRL` · `KEYS`: Esc/Tab/oklar, parantezler, `^C ^D ^Z ^R`, seçim/girinti/çoğalt/yorumla, `^SP ^\ ^] ^^ ^_` ve readline tuşları, sabitlenmiş makrolar |
 | **Kısayollar** | Gerçek `Ctrl`/`Alt`/`Shift` kombinasyonları; sağ `Ctrl`/`Alt` ayrı meta bitiyle; metin alanında seç/kopyala/yapıştır/geri al, terminalde ham tuş |
-| **Terminal** | `Esc`, `Tab`, `Ctrl`, `Alt`, `|`, `/`, `-`, `_`, ok tuşları; otomatik algılama, ham tuş modu |
+| **Terminal** | `Esc`, `Tab`, `Ctrl`, `Alt`, `|`, `/`, `-`, `_`, ok tuşları; otomatik/manuel terminal modu, ek paket listesi, Alt = ESC öneki, ham tuş modu |
 | **Yazma** | Kaydırarak yazma, kelime önerileri, bigram tahmini, temkinli otomatik düzeltme |
 | **Kod yazma** | Parantez/tırnak eşleme, boş çifti tek tuşla silme, girintiyi koru, seçimi parantezle sarma |
-| **Makrolar** | Tuş dizisi kaydı (`{ENTER}`, `{CTRL+C}`…), otomatik isim, tek dokunuşla oynatma, `☆` ile klavyeye tuş olarak sabitleme |
+| **Makrolar** | Tuş dizisi kaydı (`{ENTER}`, `{CTRL+C}`, `{WAIT:500}`…), ayarlanabilir adım gecikmesi, otomatik isim, tek dokunuşla oynatma, `☆` ile klavyeye tuş olarak sabitleme |
 | **Komut paleti** | Arama, son kullanılanlar, 8 kategori, özel komutlar, kısayol kartı |
-| **Araçlar** | Base64, SHA-256/MD5, UUID, tarih, JSON/JWT; harf ve identifier dönüşümü, satır temizleme/sıralama, shell tırnaklama, metin istatistikleri — hepsi çevrimdışı |
+| **Araçlar** | 40 çevrimdışı araç: Base64/Base32, SHA-256/MD5, URL kodla/ayrıştır, hexdump, XOR, HTTP ayrıştırma, UUID, tarih, JSON/JWT; harf ve identifier dönüşümü, satır işlemleri, shell tırnaklama, hesap makinesi, metin istatistikleri |
 | **Aksan** | Tuşu basılı tutunca aksan/alternatif popup'ı (Türkçe `ğ ü ö ş ç` dahil) |
 | **Jestler** | Boşlukta kaydır → imleç; sil tuşunu sola kaydır → son kelimeyi sil |
 | **Pano** | Son 40 kopya, sabitleme, tek dokunuşla yapıştırma; TTL ve gizli mod |
-| **Gizlilik** | Pano ömrü (5 dk / 1 sa / 1 gün), gizli mod, `INTERNET` izni yok |
+| **Gizlilik** | Pano ömrü (5 dk / 1 sa / 1 gün), gizli mod, bellekte-only pano seçeneği, ekran görüntüsü engeli, cihaza bağlı şifreli yedek, `INTERNET` izni yok |
 | **Emoji** | 6 grup, 200'den fazla emoji |
 | **Ses** | Android 12+ cihaz içi tanıyıcı, TR / EN-US / EN-GB; destek yoksa ağ motoruna geçilmez |
 | **Görünüm** | 8 tema, 8 vurgu seçeneği, tuş yüksekliği/aralığı/köşe/yazı ölçeği |
-| **Kurulum** | 3 sekmeli uygulama (Kur · Görünüm · Ayarlar), çekmecesiz tek ekran, JSON yedek/geri yükleme |
+| **Kurulum** | 3 sekmeli uygulama (Kur · Görünüm · Ayarlar), çekmecesiz tek ekran, JSON ve şifreli yedek/geri yükleme, tuş eşleme |
 | **Erişilebilirlik** | TalkBack için sanal tuş düğümleri ve parmakla keşif desteği |
 
 ## Ekran görüntüleri
@@ -91,7 +91,7 @@ APK boyutları derlemeye göre değişir; güncel ölçümler `docs/YENIDEN-YAZI
 - **Klavyeden açılım seçme:** Komut → AÇILIM ve genel arama, kayıtlı metin
   kısayollarını otomatik genişletme gerektirmeden doğrudan ekler.
 - **Android araç çalışma alanı:** Kur → Çevrimdışı araçları aç veya Ayarlar →
-  Çevrimdışı araçlar. 33 araç için açık giriş/sonuç, kopyalama ve sonucu yeniden
+  Çevrimdışı araçlar. 40 araç için açık giriş/sonuç, kopyalama ve sonucu yeniden
   işleme; ağır dönüşümler tek arka plan işçisinde yürütülür, pano otomatik okunmaz.
 - **Uygulamada makro düzenleyici:** Ayarlar → Makrolar. Oluşturma, yeniden
   adlandırma, çok satırlı düzenleme, arama, adım sayımı ve onaylı silme.
@@ -238,8 +238,8 @@ flowchart LR
 - **Tek `Canvas`**: tuş başına View yok; düz view ağacı, düşük jank.
 - **Katman ayrımı**: `Layouts` (saf veri) → `Keys` → `KeyCanvas` (çizim/jest) →
   `HackIme` (giriş) → `TextEngine` (yerel dil motoru).
-- **51 Kotlin dosyası**, yaklaşık **10.000 satır** uygulama kodu; 31 birim test
-  dosyası (208 test) ve 3 cihaz kabul testi dosyası (23 senaryo).
+- **55 Kotlin dosyası**, yaklaşık **11.600 satır** uygulama kodu; 32 birim test
+  dosyası (225 test) ve 3 cihaz kabul testi dosyası (24 test).
 - Sözlük, bigram, otomatik düzeltme, glide, makrolar ve araçlar tamamen cihazda çalışır.
 
 Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
@@ -248,7 +248,7 @@ Ayrıntılar: **[Mimari](docs/MIMARI.md)**.
 
 ```bash
 ./gradlew :app:assembleDebug      # APK
-./gradlew :app:testDebugUnitTest  # 208 birim testi
+./gradlew :app:testDebugUnitTest  # 225 birim testi
 ./gradlew :app:lintDebug          # Android Lint
 ```
 

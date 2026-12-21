@@ -57,6 +57,13 @@ object Tools {
         Tool("bin2dec", "İkilik → Onluk", "Binary → Decimal"),
         Tool("epoch2iso", "Unix saniye → ISO tarih", "Unix seconds → ISO date"),
         Tool("iso2epoch", "ISO tarih → Unix saniye", "ISO date → Unix seconds"),
+        Tool("hexdump", "Hex dump (offset + ASCII)", "Hex dump (offset + ASCII)"),
+        Tool("urlparse", "URL ayrıştır", "Parse URL"),
+        Tool("xor", "XOR (ilk satır anahtar) → hex", "XOR (key on first line) → hex"),
+        Tool("unxor", "XOR hex çöz → metin", "XOR hex decode → text"),
+        Tool("b32e", "Base32 kodla", "Base32 encode"),
+        Tool("b32d", "Base32 çöz", "Base32 decode"),
+        Tool("httpparse", "HTTP istek/yanıt ayrıştır", "Parse HTTP request/response"),
     )
 
     /**
@@ -75,6 +82,7 @@ object Tools {
         when {
             id in TextTransforms.ids -> TextTransforms.run(id, text, locale)
             id in DeveloperConversions.ids -> DeveloperConversions.run(id, text)
+            id in CyberTools.ids -> CyberTools.run(id, text)
             else -> when (id) {
                 "b64e" -> Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
                 "b64d" -> utf8(Base64.getDecoder().decode(text.filterNot { it.isWhitespace() }))

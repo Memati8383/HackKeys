@@ -182,6 +182,52 @@ class LayoutsTest {
     }
 
     @Test
+    fun functionLayerExposesEscapeAndTabWithoutTheToolRow() {
+        val fn = rows(layer = Layouts.LAYER_FN).flatten()
+        assertTrue(fn.any { it.kind == KeyKind.ACTION && it.code == android.view.KeyEvent.KEYCODE_ESCAPE })
+        assertTrue(fn.any { it.label == "Tab" })
+        assertTrue(fn.any { it.label == "Esc" })
+    }
+
+    @Test
+    fun ctrlPageExposesShellAndReadlineControlCharacters() {
+        val keys = toolKeys(Layouts.TOOL_CTRL)
+        assertEquals("CTRL", keys.first().label)
+        assertEquals(13, keys.size)
+        assertTrue(keys.any { it.cmd == "shift" && it.metaCtrl })
+        assertTrue(keys.any { it.label == "^SP" && it.metaCtrl })
+        assertTrue(keys.any { it.label == "^\\" })
+    }
+
+    @Test
+    fun alternativeLayoutsProvideTenKeysPerLetterRow() {
+        for (layout in listOf("dvorak", "workman")) {
+            val rows = Layouts.rows(
+                layer = Layouts.LAYER_LETTERS, turkish = false, compact = true,
+                numberRow = false, hintDigits = false, terminal = false, showTopRow = false,
+                toolPage = Layouts.TOOL_SHELL, showCursorRow = false, numeric = false,
+                layoutId = layout,
+            )
+            assertEquals("$layout rows", 4, rows.size)
+            assertEquals("$layout top", 10, rows[0].size)
+            assertEquals("$layout home", 10, rows[1].size)
+        }
+    }
+
+    @Test
+    fun keyOverridesReplaceOnlyCharacterKeys() {
+        val rows = Layouts.rows(
+            layer = Layouts.LAYER_LETTERS, turkish = false, compact = true,
+            numberRow = false, hintDigits = false, terminal = false, showTopRow = false,
+            toolPage = Layouts.TOOL_SHELL, showCursorRow = false, numeric = false,
+            overrides = mapOf("q" to "echo hi"),
+        )
+        val q = rows.flatten().first { it.kind == KeyKind.CUSTOM && it.cmd.startsWith("text:") }
+        assertEquals("text:echo hi", q.cmd)
+        assertTrue(rows.last().any { it.kind == KeyKind.SPACE })
+    }
+
+    @Test
     fun everyToolPageKeepsThirteenCellsWithPins() {
         for (page in 0 until Layouts.TOOL_PAGES) {
             val keys = Layouts.rows(

@@ -28,8 +28,8 @@ object Keys {
     fun str(s: String): Key = Key(s, KeyKind.CHAR)
     fun action(label: String, code: Int, repeat: Boolean = false, weight: Float = 1f): Key =
         Key(label, KeyKind.ACTION, weight = weight, code = code, repeat = repeat)
-    fun ctrl(label: String, code: Int): Key =
-        Key(label, KeyKind.ACTION, code = code, metaCtrl = true)
+    fun ctrl(label: String, code: Int, shift: Boolean = false): Key =
+        Key(label, KeyKind.ACTION, code = code, metaCtrl = true, cmd = if (shift) "shift" else "")
     fun mod(label: String, kind: KeyKind, weight: Float = 1.3f, right: Boolean = false): Key =
         Key(label, kind, weight = weight, right = right)
     fun custom(label: String, cmd: String, weight: Float = 1f): Key =

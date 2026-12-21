@@ -5,14 +5,16 @@ object PreferenceRules {
     private val ranges = mapOf(
         "key_height" to 38..76, "key_gap" to 1..10, "radius" to 0..24,
         "font_scale" to 80..140, "vibrate_ms" to 4..40, "clip_ttl" to 0..10080,
-        "clip_cap" to 10..100,
+        "clip_cap" to 10..100, "macro_delay" to 0..500,
     )
     private val choices = mapOf(
         "theme" to setOf("graphite", "paper", "midnight", "nord", "solar", "amber", "matrix", "rose"),
-        "layout" to setOf("trq", "qwerty"), "ui_lang" to setOf("tr", "en"),
+        "layout" to setOf("trq", "qwerty", "dvorak", "workman"),
+        "ui_lang" to setOf("tr", "en"),
         "top_mode" to setOf("on", "auto", "off"),
         "cursor_row" to setOf("on", "auto", "off"),
         "full_layout" to setOf("on", "auto", "off"),
+        "terminal_mode" to setOf("on", "auto", "off"),
         "onehand" to setOf("off", "left", "right"),
         "app_mode" to setOf("auto", "light", "dark"),
         "voice_lang" to setOf("tr-TR", "en-US", "en-GB"),
@@ -21,7 +23,8 @@ object PreferenceRules {
         "crisp", "sound", "vibrate", "compact", "number_row", "raw_terminal",
         "auto_pair", "smart_indent", "incognito", "hw_mods", "suggest", "autocorrect",
         "dblspace", "glide", "trail", "preview", "learn", "floating", "toolbar",
-        "setup_done", "clip_history",
+        "setup_done", "clip_history", "hold_repeat", "alt_escape", "clip_persist",
+        "secure_screen",
     )
 
     /** Unknown keys are ignored for forward compatibility; known malformed values fail closed. */
@@ -66,6 +69,20 @@ object PreferenceRules {
                     require(rows.size <= PinnedKeys.MAX && rows.all { PinnedKeys.validName(it) }) {
                         "Invalid pinned macros"
                     }
+                    out[key] = value
+                }
+                key == "terminal_packages" -> {
+                    require(value is String && value.length <= TerminalPackages.MAX_BLOB) {
+                        "Invalid terminal package list"
+                    }
+                    val rows = if (value.isEmpty()) emptyList() else value.split(',')
+                    require(rows.size <= TerminalPackages.MAX && rows.all { TerminalPackages.valid(it.trim()) }) {
+                        "Invalid terminal packages"
+                    }
+                    out[key] = value
+                }
+                key == "key_overrides" -> {
+                    require(value is String && KeyOverrides.validBlob(value)) { "Invalid key overrides" }
                     out[key] = value
                 }
             }
