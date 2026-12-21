@@ -124,6 +124,13 @@ class KeyCanvas @JvmOverloads constructor(
     private var focusedVirtualId = -1
     private var keyboardVirtualId = -1
 
+    private companion object {
+        // Custom accessibility action ids live above the platform range; the span
+        // is reserved for alternate characters on one key.
+        const val ALT_ACTION_BASE = 0x01000000
+        const val ALT_ACTION_SPAN = 256
+    }
+
     private fun labelsChanged() {
         invalidate()
         notifyContentChanged()
@@ -744,8 +751,8 @@ class KeyCanvas @JvmOverloads constructor(
                 info.addAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
             info.addAction(AccessibilityNodeInfo.ACTION_FOCUS)
             info.addAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS)
-            cell.key.alt?.forEachIndexed { index, character ->
-                info.addAction(AccessibilityNodeInfo.AccessibilityAction(0x01000000 + index, character.toString()))
+            cell.key.alt?.take(ALT_ACTION_SPAN)?.forEachIndexed { index, character ->
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(ALT_ACTION_BASE + index, character.toString()))
             }
             info.addAction(if (focusedVirtualId == virtualViewId)
                 AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS
@@ -762,8 +769,8 @@ class KeyCanvas @JvmOverloads constructor(
         override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
             val cell = cells.getOrNull(virtualViewId - 1) ?: return false
             if (!isEnabled || cell.key.kind == KeyKind.GAP) return false
-            if (action >= 0x01000000) {
-                val character = cell.key.alt?.getOrNull(action - 0x01000000) ?: return false
+            if (action in ALT_ACTION_BASE until ALT_ACTION_BASE + ALT_ACTION_SPAN) {
+                val character = cell.key.alt?.getOrNull(action - ALT_ACTION_BASE) ?: return false
                 listener?.onFeedback()
                 listener?.onKey(cell.key.copy(label = character.toString(), alt = null))
                 sendVirtualEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_CLICKED)

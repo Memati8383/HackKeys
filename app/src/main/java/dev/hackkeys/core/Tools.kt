@@ -26,7 +26,7 @@ object Tools {
     val all: List<Tool> = listOf(
         Tool("b64e", "Base64 kodla", "Base64 encode"),
         Tool("b64d", "Base64 çöz", "Base64 decode"),
-        Tool("url e", "URL kodla", "URL encode"),
+        Tool("urle", "URL kodla", "URL encode"),
         Tool("urld", "URL çöz", "URL decode"),
         Tool("sha256", "SHA-256", "SHA-256"),
         Tool("md5", "MD5", "MD5"),
@@ -78,7 +78,7 @@ object Tools {
             else -> when (id) {
                 "b64e" -> Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
                 "b64d" -> utf8(Base64.getDecoder().decode(text.filterNot { it.isWhitespace() }))
-                "url e" -> URLEncoder.encode(text, "UTF-8")
+                "urle" -> URLEncoder.encode(text, "UTF-8")
                 "urld" -> URLDecoder.decode(text, "UTF-8")
                 "sha256" -> digest("SHA-256", text)
                 "md5" -> digest("MD5", text)

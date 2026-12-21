@@ -6,8 +6,27 @@ package dev.hackkeys.core
  * Recognition only protects text; generated forms are never automatic edits.
  */
 object TurkishMorphology {
-    fun recognizes(word: String, roots: Set<String>): Boolean = roots.any { root ->
-        if (root.length < 2) false else forms(root).contains(word)
+    // The seed root set is stable for the whole process, so the generated forms
+    // are indexed once per set instead of rebuilding a Set per root on every
+    // keystroke. A different root set (tests, future dictionaries) replaces it.
+    @Volatile private var cachedRoots: Set<String>? = null
+    @Volatile private var cachedForms: Set<String> = emptySet()
+
+    fun recognizes(word: String, roots: Set<String>): Boolean = indexFor(roots).contains(word)
+
+    private fun indexFor(roots: Set<String>): Set<String> {
+        if (cachedRoots === roots) return cachedForms
+        return synchronized(this) {
+            if (cachedRoots === roots) cachedForms
+            else {
+                val built = buildSet {
+                    for (root in roots) if (root.length >= 2) addAll(forms(root))
+                }
+                cachedForms = built
+                cachedRoots = roots
+                built
+            }
+        }
     }
 
     fun forms(root: String): Set<String> {

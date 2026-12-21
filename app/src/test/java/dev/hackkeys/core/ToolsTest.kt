@@ -18,7 +18,7 @@ class ToolsTest {
         assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", Tools.run("sha256", ""))
         assertEquals("d41d8cd98f00b204e9800998ecf8427e", Tools.run("md5", ""))
         val source = "a+b ç/?"
-        assertEquals(source, Tools.execute("urld", Tools.execute("url e", source).getOrThrow()).getOrThrow())
+        assertEquals(source, Tools.execute("urld", Tools.execute("urle", source).getOrThrow()).getOrThrow())
     }
     @Test fun failureIsNotConfusedWithLegitimateOutput() {
         assertEquals("! HELLO", Tools.execute("upper", "! hello").getOrThrow())

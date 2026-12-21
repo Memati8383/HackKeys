@@ -2279,7 +2279,8 @@ class MainActivity : Activity() {
         val code = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
         aboutRow(body, s("PAKET", "PACKAGE"), packageName)
         aboutRow(body, s("SÜRÜM", "VERSION"), "$appVersion ($code)")
-        aboutRow(body, "MINSDK / TARGETSDK", "26 / 35")
+        val sdk = applicationInfo
+        aboutRow(body, "MINSDK / TARGETSDK", "${sdk.minSdkVersion} / ${sdk.targetSdkVersion}")
         aboutRow(body, s("CİHAZ", "DEVICE"), "${Build.MANUFACTURER} ${Build.MODEL}".trim())
         aboutRow(body, "ANDROID", "${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}")
         aboutRow(body, s("LİSANS", "LICENSE"), "MIT")

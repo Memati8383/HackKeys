@@ -181,9 +181,9 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         if (ignoreClip || prefs.incognito || passwordField || !prefs.clipHistory) return@OnPrimaryClipChangedListener
         val clip = cm?.primaryClip ?: return@OnPrimaryClipChangedListener
         if (clip.description.hasMimeType("image/*")) return@OnPrimaryClipChangedListener
-        // Never archive what the user typed into a password field, even when the
-        // clipboard provider does not flag it as sensitive (pre-API 33 devices).
-        if (passwordField || !prefs.clipHistory) return@OnPrimaryClipChangedListener
+        // Never archive what the user typed into a password field or copied while
+        // private mode was toggled: the guard above already filtered those, and
+        // IS_SENSITIVE covers engines on API 33+.
         val sensitive = clip.description.extras
             ?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
         if (sensitive) return@OnPrimaryClipChangedListener
@@ -243,6 +243,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
     private var voiceLangRow: LinearLayout? = null
 
     private var displayedSuggestions: List<String> = emptyList()
+    private var lastRejectToastAt = 0L
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -324,6 +325,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         correctionUndo.clear()
         selectionEnd = info?.initialSelEnd ?: -1
         correctionCursor = -1
+        lastRejectToastAt = 0L
         passwordField = InputRules.isPasswordType(info?.inputType ?: 0)
         val opts = info?.imeOptions ?: 0
         learnAllowed = !passwordField && !prefs.incognito &&
@@ -1337,7 +1339,7 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
         val selected = ic.getSelectedText(0)?.toString()
         if (!selected.isNullOrEmpty()) {
             if (!editorAccepted { ic.commitText(CodeEditing.toggleComment(selected), 1) }) return
-        } else if (!terminal) {
+        } else {
             val line = editableLine() ?: return
             val left = line.left
             val right = line.right
@@ -1353,8 +1355,6 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
             } finally {
                 ic.endBatchEdit()
             }
-        } else {
-            return
         }
         lastWord = ""
         refreshSuggestions()
@@ -1429,7 +1429,15 @@ class HackIme : InputMethodService(), KeyCanvas.Listener {
 
     private inline fun editorAccepted(operation: () -> Boolean): Boolean {
         val accepted = runCatching(operation).getOrDefault(false)
-        if (!accepted) toast(s("Editör işlemi kabul etmedi; yazma durumu korunuyor", "Editor rejected the operation; typing state retained"))
+        if (!accepted) {
+            // A broken remote editor can reject every keystroke; one toast per
+            // gesture is enough, a stream of them buries the keyboard.
+            val now = SystemClock.uptimeMillis()
+            if (now - lastRejectToastAt >= 1500L) {
+                lastRejectToastAt = now
+                toast(s("Editör işlemi kabul etmedi; yazma durumu korunuyor", "Editor rejected the operation; typing state retained"))
+            }
+        }
         return accepted
     }
 

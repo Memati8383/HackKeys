@@ -41,6 +41,30 @@ Cihaz testleri geçse de bağımsız altın set, öneri doğruluk ölçümü, p5
 gecikme, bellek ve pil ölçümü yoktur; 10/10 iddiası kurulmaz. Ayrıntı:
 [ONERI-DENETIMI.md](ONERI-DENETIMI.md).
 
+## Kod incelemesi düzeltmeleri — 21 Aralık 2026
+
+- Hakkında ekranı minSdk/targetSdk değerlerini sabit metin yerine
+  `applicationInfo` üzerinden okuyor (önceden yanlışlıkla 26 / 35 yazıyordu).
+- `TurkishMorphology.recognizes` kök kümesi başına bir kez form indeksi kuruyor;
+  her tuşta ~760 kök için `forms()` yeniden hesaplanmıyor. Farklı kök kümesi
+  (testler) indeksi yeniler; `forms()` saf API olarak kaldı.
+- `Tools` URL kodlama aracının kimliği `"url e"` → `"urle"` olarak düzeltildi
+  (çağrı ve `ToolsTest` birlikte).
+- `HackIme`: pano dinleyicisindeki yinelenen parola/gizlilik kontrolü ve
+  `commentLine` içindeki ölü dal kaldırıldı; editör reddi toast'ı 1,5 saniyede
+  bire sınırlandı (bozuk uzak editörde toast yağmuru önlendi).
+- `KeyCanvas`: alternatif karakter erişilebilirlik eylem kimliği sihirli
+  0x01000000 sabitinden adlandırılmış `ALT_ACTION_BASE` + 256 aralığına
+  taşındı; platform eylemleri artık bu dalla çakışmıyor.
+- CI action'ları commit SHA'sına sabitlendi (`actions/checkout` v7, `setup-java` v6,
+  `gradle/actions/setup-gradle` v6, `upload-artifact` v7). Cihaz testlerinin
+  CI'da çalıştırılması hâlâ açık; test sayısı iddiası `@org.junit.Test` dahil
+  sayımla doğrulandı (208).
+
+Doğrulama: `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+:app:assembleRelease` başarılı; 208 test, 0 başarısızlık/hata; lint 0 hata /
+14 uyarı. Debug APK 1.284.685 bayt; release APK 227.801 bayt.
+
 ## İki fazlı öneri çalışması — kısmi kabul
 
 Bağlamlı ortak karar, seed/kişisel bigram toplama, dil etiketli yeni bigram
